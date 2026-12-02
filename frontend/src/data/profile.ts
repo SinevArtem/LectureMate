@@ -1,4 +1,4 @@
-import type { Task } from './quadratics'
+import type { Task } from './tasks'
 
 export type Student = {
   username: string

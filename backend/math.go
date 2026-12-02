@@ -35,6 +35,7 @@ type polynomial [3]big.Rat
 type formulaOptions struct {
 	variable     bool
 	radicand     int
+	surds        bool
 	coefficients *polynomial
 	discriminant *big.Rat
 }
@@ -125,19 +126,24 @@ func compactMath(text string) string {
 }
 
 func parseFormula(text string, options formulaOptions) (*polynomial, error) {
+	value, _, err := parseFormulaWithRadicand(text, options)
+	return value, err
+}
+
+func parseFormulaWithRadicand(text string, options formulaOptions) (*polynomial, int, error) {
 	text = stripMath(text)
 	if len(text) == 0 || len(text) > 256 {
-		return nil, errFormula
+		return nil, 0, errFormula
 	}
 	p := mathParser{text: compactMath(text), options: options}
 	value, err := p.sum()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if p.pos != len(p.text) {
-		return nil, errFormula
+		return nil, 0, errFormula
 	}
-	return value, nil
+	return value, p.options.radicand, nil
 }
 
 func (p *mathParser) peek() byte {
@@ -194,7 +200,7 @@ func (p *mathParser) product() (*polynomial, error) {
 			return nil, nextErr
 		}
 		if op == '/' {
-			left, err = divide(left, right)
+			left, err = p.quotient(left, right)
 		} else {
 			left, err = multiply(left, right, p.options.radicand)
 		}
@@ -240,6 +246,9 @@ func (p *mathParser) raise(base *polynomial, exponent *big.Rat) (*polynomial, er
 		if err == nil {
 			return scalar(value), nil
 		}
+		if err == errFormula && p.options.surds && exponent.Cmp(big.NewRat(1, 2)) == 0 {
+			return p.sqrtSurd(&base[0])
+		}
 		if err == errFormula && p.options.radicand > 0 && exponent.Cmp(big.NewRat(1, 2)) == 0 {
 			ratio := new(big.Rat).Quo(&base[0], big.NewRat(int64(p.options.radicand), 1))
 			if factor, err := power(ratio, exponent); err == nil {
@@ -249,6 +258,9 @@ func (p *mathParser) raise(base *polynomial, exponent *big.Rat) (*polynomial, er
 			}
 		}
 		return nil, err
+	}
+	if p.options.surds {
+		return p.integerSurdPower(base, exponent)
 	}
 	if exponent.Sign() == 0 {
 		return scalar(big.NewRat(1, 1)), nil
@@ -296,6 +308,18 @@ func (p *mathParser) atom() (*polynomial, error) {
 		return p.group("{", "}")
 	case '[':
 		return p.group("[", "]")
+	case '|':
+		if p.options.surds {
+			value, err := p.group("|", "|")
+			if err != nil {
+				return nil, err
+			}
+			if !value.isScalar() {
+				return nil, errFormula
+			}
+			value[0].Abs(&value[0])
+			return value, nil
+		}
 	case 'x':
 		if p.options.variable {
 			p.pos++
@@ -327,7 +351,7 @@ func (p *mathParser) atom() (*polynomial, error) {
 		if err != nil {
 			return nil, err
 		}
-		return divide(left, right)
+		return p.quotient(left, right)
 	}
 	if p.take("\\sqrt") {
 		degree := big.NewRat(2, 1)
@@ -341,7 +365,13 @@ func (p *mathParser) atom() (*polynomial, error) {
 			}
 			degree = &index[0]
 		}
-		value, err := p.argument()
+		var value *polynomial
+		var err error
+		if p.options.surds && p.peek() == '(' {
+			value, err = p.group("(", ")")
+		} else {
+			value, err = p.argument()
+		}
 		if err != nil {
 			return nil, err
 		}

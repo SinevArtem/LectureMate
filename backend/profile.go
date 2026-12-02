@@ -16,23 +16,31 @@ type completion struct {
 	Points int  `json:"points"`
 }
 
-func (a *accounts) recordSolve(ctx context.Context, hash []byte, taskID string) (completion, error) {
+func (a *accounts) recordSolve(ctx context.Context, hash []byte, t task) (completion, error) {
 	var result completion
 	if hash == nil {
 		return result, nil
+	}
+	table := "lecturemate_solves"
+	switch t.Kind {
+	case oge6Kind:
+		table = "lecturemate_oge6_solves"
+	case oge8Kind:
+		table = "lecturemate_oge8_solves"
+	case oge7Kind, oge9Kind, oge10Kind:
+		table = "lecturemate_oge_practice_solves"
 	}
 	err := a.db.QueryRowContext(ctx, `
 		WITH active AS (
 			SELECT account_id FROM lecturemate_sessions WHERE token_hash = $1 AND expires_at > now()
 		), awarded AS (
-			INSERT INTO lecturemate_solves (account_id, task_id, points)
-			SELECT active.account_id, q.id,
-				CASE q.difficulty WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END
-			FROM active CROSS JOIN quadratic_equations q WHERE q.id = $2
+			INSERT INTO `+table+` (account_id, task_id, points)
+			SELECT account_id, $2, CASE $3::text WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END
+			FROM active
 			ON CONFLICT (account_id, task_id) DO NOTHING RETURNING points
 		)
 		SELECT EXISTS(SELECT 1 FROM active), COALESCE((SELECT points FROM awarded), 0)
-	`, hash, taskID).Scan(&result.Saved, &result.Points)
+	`, hash, t.ID, t.Difficulty).Scan(&result.Saved, &result.Points)
 	return result, err
 }
 
@@ -45,11 +53,9 @@ type profileStats struct {
 }
 
 type solvedTask struct {
-	ID         string    `json:"id"`
-	Equation   string    `json:"equation"`
-	Difficulty string    `json:"difficulty"`
-	Points     int       `json:"points"`
-	SolvedAt   time.Time `json:"solvedAt"`
+	task
+	Points   int       `json:"points"`
+	SolvedAt time.Time `json:"solvedAt"`
 }
 
 type profileResponse struct {
@@ -163,7 +169,7 @@ func (a *accounts) readProfile(ctx context.Context, hash []byte, query profileQu
 			count(*) FILTER (WHERE q.difficulty = 'easy'),
 			count(*) FILTER (WHERE q.difficulty = 'medium'),
 			count(*) FILTER (WHERE q.difficulty = 'hard')
-		FROM lecturemate_solves s JOIN quadratic_equations q ON q.id = s.task_id WHERE s.account_id = $1
+		FROM lecturemate_all_solves s JOIN lecturemate_catalog q ON q.id = s.task_id WHERE s.account_id = $1
 	`, id).Scan(&s.Solved, &s.Points, &s.Easy, &s.Medium, &s.Hard)
 	if err != nil {
 		return result, err
@@ -182,8 +188,8 @@ func (a *accounts) readProfile(ctx context.Context, hash []byte, query profileQu
 func profileTasks(ctx context.Context, tx *sql.Tx, id int64, query profileQuery) ([]solvedTask, bool, error) {
 	const pageSize = 20
 	statement := `
-		SELECT q.id, q.equation, q.difficulty, s.points, s.solved_at
-		FROM lecturemate_solves s JOIN quadratic_equations q ON q.id = s.task_id WHERE s.account_id = $1
+		SELECT q.id, q.equation, q.difficulty, q.kind, q.topic, q.details, s.points, s.solved_at
+		FROM lecturemate_all_solves s JOIN lecturemate_catalog q ON q.id = s.task_id WHERE s.account_id = $1
 	`
 	args := []any{id, pageSize + 1, query.offset}
 	if !query.day.IsZero() {
@@ -198,7 +204,7 @@ func profileTasks(ctx context.Context, tx *sql.Tx, id int64, query profileQuery)
 	tasks := make([]solvedTask, 0, pageSize)
 	for rows.Next() {
 		var task solvedTask
-		if err := rows.Scan(&task.ID, &task.Equation, &task.Difficulty, &task.Points, &task.SolvedAt); err != nil {
+		if err := task.scan(rows, &task.Points, &task.SolvedAt); err != nil {
 			return nil, false, err
 		}
 		tasks = append(tasks, task)
@@ -217,7 +223,7 @@ func profileActivity(ctx context.Context, tx *sql.Tx, id int64, location *time.L
 		Start: start.Format(profileDateFormat), Today: now.Format(profileDateFormat), Days: make(map[string]int),
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT solved_at FROM lecturemate_solves
+		SELECT solved_at FROM lecturemate_all_solves
 		WHERE account_id = $1 AND solved_at >= $2 AND solved_at < $3
 	`, id, start, today.AddDate(0, 0, 1))
 	if err != nil {

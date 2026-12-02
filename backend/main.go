@@ -34,7 +34,7 @@ func main() {
 	err = initProfiles(ctx, db)
 	cancel()
 	if err != nil {
-		log.Fatalf("Не удалось подготовить таблицы профилей: %v", err)
+		log.Fatalf("Не удалось подготовить каталог и таблицы профилей: %v", err)
 	}
 	profiles := newAccounts(db, env("LECTUREMATE_SECURE_COOKIES", "0") == "1")
 	ocr := ocrClient{

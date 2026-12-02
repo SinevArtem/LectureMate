@@ -6,18 +6,19 @@ import { Board } from '../components/board/Board'
 import { AIPanel } from '../components/ai-panel/AIPanel'
 import { TaskHeader } from '../components/solve/TaskHeader'
 import { PracticeSessionBar } from '../components/solve/PracticeSessionBar'
+import { TaskStatement } from '../components/solve/TaskStatement'
 import { usePracticeSession } from '../hooks/usePracticeSession'
 import { useFullscreen } from '../context/FullscreenContext'
-import { difficultyOrder, fetchNextTask, fetchTask, type Difficulty, type Task } from '../data/quadratics'
+import { difficultyOrder, fetchNextTask, fetchTask, type Difficulty, type Task } from '../data/tasks'
 
-function SolveWorkspace({ taskId, isFullscreen, onSolved }: { taskId: string; isFullscreen: boolean; onSolved: (taskId: string) => void }) {
+function SolveWorkspace({ task, isFullscreen, onSolved }: { task: Task; isFullscreen: boolean; onSolved: (taskId: string) => void }) {
   const [editor, setEditor] = useState<Editor | null>(null)
 
   return (
     <div className={isFullscreen ? 'flex min-h-0 flex-1' : 'flex min-h-0 flex-1 flex-col gap-3 md:flex-row'}>
-      <div className="min-h-0 flex-1"><Board onMount={setEditor} /></div>
+      <div className={isFullscreen ? 'min-h-0 flex-1' : 'min-h-[350px] flex-1'}><Board onMount={setEditor} /></div>
       <div className={isFullscreen ? 'hidden' : 'h-[340px] shrink-0 md:h-auto'}>
-        <AIPanel editor={editor} taskId={taskId} onSolved={onSolved} />
+        <AIPanel editor={editor} task={task} onSolved={onSolved} />
       </div>
     </div>
   )
@@ -74,7 +75,7 @@ export function SolvePage() {
     setIsSwitching(true)
     setTransitionError('')
     try {
-      const next = await fetchNextTask(task.id, difficulty, request.signal)
+      const next = await fetchNextTask(task, difficulty, request.signal)
       if (request.signal.aborted) return
       setSolvedTask('')
       setLoaded({ id: next.id, task: next })
@@ -95,7 +96,7 @@ export function SolvePage() {
             <p role="alert" className="text-rose-300">{current.error}</p>
             <Link to="/library" className="text-accent">Открыть каталог</Link>
           </>
-        ) : <p role="status" className="text-muted">Загружаем уравнение…</p>}
+        ) : <p role="status" className="text-muted">Загружаем задачу…</p>}
       </div>
     )
   }
@@ -104,10 +105,10 @@ export function SolvePage() {
   return (
     <div className={isFullscreen
       ? 'fixed inset-0 z-50 flex flex-col bg-bg p-2'
-      : 'mx-auto flex h-[calc(100vh-56px)] max-w-[1600px] flex-col gap-3 p-3'}>
+      : 'mx-auto flex min-h-[calc(100dvh-56px)] max-w-[1600px] flex-col gap-3 p-3 md:h-[calc(100dvh-56px)]'}>
       {isFullscreen ? (
-        <div className="mb-2 flex items-center gap-3 rounded-xl border border-border bg-surface px-4 py-2">
-          <p className="line-clamp-1 flex-1 text-sm text-text">Решите уравнение {task.equation}</p>
+        <div className="mb-2 flex max-h-[45dvh] flex-none items-start gap-3 overflow-y-auto rounded-xl border border-border bg-surface px-4 py-2">
+          <div className="min-w-0 flex-1"><TaskStatement task={task} /></div>
           <button type="button" onClick={exit} title="Свернуть (Esc)" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-sm text-text">
             <Minimize2 className="h-3.5 w-3.5" /> Свернуть
           </button>
@@ -130,7 +131,7 @@ export function SolvePage() {
           {transitionError && <p role="alert" className="text-rose-300">{transitionError}</p>}
         </>
       )}
-      <SolveWorkspace key={task.id} taskId={task.id} isFullscreen={isFullscreen} onSolved={onSolved} />
+      <SolveWorkspace key={task.id} task={task} isFullscreen={isFullscreen} onSolved={onSolved} />
     </div>
   )
 }

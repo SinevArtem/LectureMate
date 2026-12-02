@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import { difficultyLabel, type Task } from '../../data/quadratics'
+import { difficultyLabel, ogeTopicLabel, type Task } from '../../data/tasks'
+import { TaskExpression } from '../ui/TaskExpression'
 import { cn } from '../../lib/utils'
 
 const difficultyStyle = {
@@ -26,9 +27,10 @@ export function TaskListItem({ task }: { task: Task }) {
             >
               {difficultyLabel[task.difficulty]}
             </span>
+            {task.topic && <span className="text-muted">{ogeTopicLabel[task.topic]}</span>}
           </div>
-          <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-text">
-            {task.equation}
+          <p className="mt-2 overflow-x-auto py-1 text-sm leading-relaxed text-text">
+            <TaskExpression task={task} />
           </p>
         </div>
 

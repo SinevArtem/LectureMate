@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Eraser, Loader2, ScanLine, CircleCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Editor } from 'tldraw'
+import type { Task } from '../../data/tasks'
 import { useFormulaRecognition } from '../../hooks/useFormulaRecognition'
+import { Formula } from '../ui/Formula'
 
 const statusClass = {
   correct: 'text-emerald-300',
@@ -11,8 +13,15 @@ const statusClass = {
   unreadable: 'text-amber-300',
 }
 
-export function AIPanel({ editor, taskId, onSolved }: { editor: Editor | null; taskId: string; onSolved: (taskId: string) => void }) {
-  const { results, isRecognizing, error, completion, autoEnabled, toggleAuto, recognize, checkValue, clear } = useFormulaRecognition(editor, taskId, onSolved)
+function boardInstructions(task: Task) {
+  if (task.kind === 'quadratic') return 'Решайте уравнение на доске, записывая действия по строкам. Здесь появятся замечания к шагам.'
+  if (task.kind === 'oge7') return 'Запишите сравнения по строкам. В конце укажите номер выбранного варианта.'
+  if (task.kind === 'oge9' && task.topic === 'quadratic') return 'Запишите преобразования и корни на доске. Итог для бланка запишите отдельной строкой.'
+  return 'Записывайте вычисления по строкам. Для бланка запишите итог целым числом или десятичной дробью через запятую.'
+}
+
+export function AIPanel({ editor, task, onSolved }: { editor: Editor | null; task: Task; onSolved: (taskId: string) => void }) {
+  const { results, isRecognizing, error, completion, autoEnabled, toggleAuto, recognize, checkValue, clear } = useFormulaRecognition(editor, task.id, onSolved)
   const [manualValue, setManualValue] = useState('')
   const log = useRef<HTMLDivElement>(null)
 
@@ -53,13 +62,13 @@ export function AIPanel({ editor, taskId, onSolved }: { editor: Editor | null; t
       <div ref={log} role="log" aria-label="Распознанные формулы" className="min-h-0 flex-1 space-y-2 overflow-y-auto">
         {results.length === 0 && (
           <p className="rounded-xl border border-dashed border-border bg-surface-2/60 p-3 text-sm text-muted">
-            Решайте уравнение на доске, записывая действия по строкам. Здесь появятся замечания к шагам.
+            {boardInstructions(task)}
           </p>
         )}
         {results.map(({ id, line, latex, status, message, manual }) => (
           <div key={id} className="rounded-xl border border-border bg-surface-2 p-3">
             <p className="mb-1 text-xs text-muted">{manual ? 'Ручной ввод' : 'Строка ' + line}</p>
-            {latex && <pre className="whitespace-pre-wrap break-all font-mono text-sm text-text">{latex}</pre>}
+            {latex && <div className="overflow-x-auto py-1 text-sm text-text"><Formula source={latex} /></div>}
             <p className={`mt-2 text-sm ${statusClass[status]}`}>{message}</p>
           </div>
         ))}
@@ -67,7 +76,7 @@ export function AIPanel({ editor, taskId, onSolved }: { editor: Editor | null; t
 
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
 
-      <details className="shrink-0 text-sm text-muted">
+      {task.kind === 'quadratic' && <details className="shrink-0 text-sm text-muted">
         <summary className="cursor-pointer">Ввести D вручную</summary>
         <form className="mt-2 flex gap-2" onSubmit={(event) => {
           event.preventDefault()
@@ -84,7 +93,7 @@ export function AIPanel({ editor, taskId, onSolved }: { editor: Editor | null; t
           />
           <button type="submit" disabled={isRecognizing || !manualValue.trim()} className="rounded-lg border border-border px-2 py-1 text-text disabled:opacity-50">Проверить</button>
         </form>
-      </details>
+      </details>}
 
       <div className="grid shrink-0 grid-cols-[1fr_auto] gap-2">
         <button

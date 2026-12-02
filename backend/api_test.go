@@ -37,12 +37,12 @@ func (c testCatalog) get(_ context.Context, id string) (task, error) {
 	}
 }
 
-func (c testCatalog) list(ctx context.Context, _, _ string, _ int) (taskPage, error) {
+func (c testCatalog) list(ctx context.Context, _ taskFilter, _ string, _ int) (taskPage, error) {
 	item, err := c.get(ctx, "q_1_-5_6")
 	return taskPage{Tasks: []task{item}}, err
 }
 
-func (c testCatalog) next(ctx context.Context, _, _ string) (task, error) {
+func (c testCatalog) next(ctx context.Context, _ taskFilter, _ string) (task, error) {
 	return c.get(ctx, "q_1_6_9")
 }
 
@@ -148,6 +148,9 @@ func TestPostgresCatalog(t *testing.T) {
 	defer db.Close()
 	c := postgresCatalog{db}
 	ctx := t.Context()
+	if err := initProfiles(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.ready(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -159,12 +162,57 @@ func TestPostgresCatalog(t *testing.T) {
 	if err != nil || entry.ID != "q_1_-5_6" || entry.Discriminant != 1 {
 		t.Fatalf("selected task: %#v %v", entry, err)
 	}
-	page, err := c.list(ctx, "easy", "x^2-5x+6=0", 0)
+	page, err := c.list(ctx, taskFilter{kind: quadraticKind, difficulty: "easy"}, "x^2-5x+6=0", 0)
 	if err != nil || len(page.Tasks) != 1 || page.Tasks[0].ID != entry.ID {
 		t.Fatalf("search: %#v %v", page, err)
 	}
-	next, err := c.next(ctx, "hard", entry.ID)
+	next, err := c.next(ctx, taskFilter{kind: quadraticKind, difficulty: "hard"}, entry.ID)
 	if err != nil || next.ID == entry.ID || next.Difficulty != "hard" {
 		t.Fatalf("next task: %#v %v", next, err)
+	}
+	for topic, want := range map[string]int{"common": 8, "decimal": 10, "mixed": 5} {
+		page, err := c.list(ctx, taskFilter{kind: oge6Kind, topic: topic}, "", 0)
+		if err != nil || len(page.Tasks) != want || page.HasMore {
+			t.Fatalf("%s: %d tasks, more=%t, %v", topic, len(page.Tasks), page.HasMore, err)
+		}
+		for _, item := range page.Tasks {
+			if item.Kind != oge6Kind || item.Topic != topic {
+				t.Fatalf("wrong section in %s: %#v", topic, item)
+			}
+			check, err := numericFormula(item.Equation)
+			if err != nil {
+				t.Fatalf("%s: invalid arithmetic: %v", item.ID, err)
+			}
+			decimal := check.FloatString(8)
+			exact, err := numericFormula(decimal)
+			if err != nil || exact.Cmp(check) != 0 {
+				t.Fatalf("%s: answer must have a terminating decimal", item.ID)
+			}
+		}
+	}
+	next, err = c.next(ctx, taskFilter{kind: oge6Kind, topic: "mixed", difficulty: "hard"}, "oge6_19")
+	if err != nil || next.ID != "oge6_23" || next.Kind != oge6Kind || next.Topic != "mixed" {
+		t.Fatalf("next OGE task: %#v %v", next, err)
+	}
+
+	first, err := c.list(ctx, taskFilter{kind: oge8Kind}, "", 0)
+	if err != nil || len(first.Tasks) != 24 || !first.HasMore {
+		t.Fatalf("first OGE 8 page: %d tasks, more=%t, %v", len(first.Tasks), first.HasMore, err)
+	}
+	last, err := c.list(ctx, taskFilter{kind: oge8Kind}, "", 24)
+	if err != nil || len(last.Tasks) != 2 || last.HasMore {
+		t.Fatalf("last OGE 8 page: %d tasks, more=%t, %v", len(last.Tasks), last.HasMore, err)
+	}
+	answers := []string{"16", "8", "17/20", "25", "3", "3/8", "7/10", "13", "14", "5", "9", "9", "3",
+		"9", "1/5", "-5", "2", "33/2", "18", "16", "1", "2", "54/5", "5/4", "7/2", "5/4"}
+	for i, item := range append(first.Tasks, last.Tasks...) {
+		value, err := exactArithmetic(item.Equation)
+		if err != nil || !value.value.isScalar() || value.value[0].RatString() != answers[i] {
+			t.Fatalf("%s: expected %s for %s, got %#v %v", item.ID, answers[i], item.Equation, value, err)
+		}
+	}
+	page, err = c.list(ctx, taskFilter{kind: oge8Kind}, "√81", 0)
+	if err != nil || len(page.Tasks) != 1 || page.Tasks[0].ID != "oge8_01" {
+		t.Fatalf("radical search: %#v %v", page, err)
 	}
 }

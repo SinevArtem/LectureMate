@@ -26,6 +26,9 @@ import (
 //go:embed profiles.sql
 var profileSchema string
 
+//go:embed oge.sql
+var ogeSchema string
+
 const sessionLifetime = 14 * 24 * time.Hour
 const passwordSaltSize = 16
 const passwordHashSize = passwordSaltSize + 32
@@ -54,6 +57,12 @@ func initProfiles(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, profileSchema); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, ogeSchema); err != nil {
+		return err
+	}
+	if err := seedOGEPractice(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()

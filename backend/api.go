@@ -9,7 +9,9 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +96,10 @@ func (a serverAPI) health(w http.ResponseWriter, r *http.Request) {
 
 func (a serverAPI) list(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	filter, ok := readTaskFilter(w, query)
+	if !ok {
+		return
+	}
 	offset := 0
 	if raw := query.Get("offset"); raw != "" {
 		value, err := strconv.Atoi(raw)
@@ -106,7 +112,7 @@ func (a serverAPI) list(w http.ResponseWriter, r *http.Request) {
 	search := []rune(query.Get("q"))
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	result, err := a.catalog.list(ctx, query.Get("difficulty"), string(search[:min(len(search), 100)]), offset)
+	result, err := a.catalog.list(ctx, filter, string(search[:min(len(search), 100)]), offset)
 	if err != nil {
 		catalogFailure(w, err, "Задачи не найдены в каталоге.")
 		return
@@ -115,15 +121,36 @@ func (a serverAPI) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a serverAPI) next(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	filter, ok := readTaskFilter(w, query)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	query := r.URL.Query()
-	result, err := a.catalog.next(ctx, query.Get("difficulty"), query.Get("exclude"))
+	result, err := a.catalog.next(ctx, filter, query.Get("exclude"))
 	if err != nil {
 		catalogFailure(w, err, "Задача не найдена в каталоге.")
 		return
 	}
 	send(w, 200, map[string]task{"task": result})
+}
+
+func readTaskFilter(w http.ResponseWriter, query url.Values) (taskFilter, bool) {
+	filter := taskFilter{kind: query.Get("kind"), topic: query.Get("topic"), difficulty: query.Get("difficulty")}
+	if filter.kind == "" {
+		filter.kind = quadraticKind
+	}
+	topics, known := topicsByKind[filter.kind]
+	if !known {
+		sendError(w, 400, "Неизвестный раздел каталога.")
+		return filter, false
+	}
+	if filter.topic != "" && !slices.Contains(topics, filter.topic) {
+		sendError(w, 400, "Неизвестная тема задания.")
+		return filter, false
+	}
+	return filter, true
 }
 
 func (a serverAPI) task(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +192,10 @@ func (a serverAPI) manual(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if t.isOGE() {
+		sendError(w, 400, "В этой задаче нужно вычислить значение выражения.")
+		return
+	}
 	row, _ := checkDiscriminant("D = "+value, t.Discriminant, false)
 	row.Line = 1
 	send(w, 200, recognitionResponse{Rows: []resultRow{row}})
@@ -174,6 +205,12 @@ type recognitionResponse struct {
 	Rows       []resultRow `json:"rows"`
 	Error      string      `json:"error,omitempty"`
 	Completion *completion `json:"completion,omitempty"`
+}
+
+type boardReview interface {
+	check(string) resultRow
+	breakChain()
+	solved() bool
 }
 
 func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
@@ -191,6 +228,12 @@ func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
 	}
 	t, ok := a.selectedTask(w, r)
 	if !ok {
+		return
+	}
+	review, err := reviewForTask(t)
+	if err != nil {
+		log.Printf("Invalid exercise %s: %v", t.ID, err)
+		sendError(w, 503, "Проверка этой задачи временно недоступна.")
 		return
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImageBytes))
@@ -221,7 +264,6 @@ func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 	result := recognitionResponse{Rows: make([]resultRow, 0, len(crops))}
-	review := solutionReview{task: t}
 	for _, crop := range crops {
 		if r.Context().Err() != nil {
 			return
@@ -257,7 +299,7 @@ func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
 			var row resultRow
 			if line == "" {
 				row = resultRow{Status: "unreadable", Message: "Не удалось прочитать строку целиком. Выделите её и попробуйте ещё раз."}
-				review.continuation = ""
+				review.breakChain()
 			} else {
 				row = review.check(line)
 			}
@@ -269,7 +311,7 @@ func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
 		result.Completion = &completion{}
 		if a.accounts != nil {
 			scoreContext, cancelScore := context.WithTimeout(r.Context(), 4*time.Second)
-			credit, err := a.accounts.recordSolve(scoreContext, a.accounts.sessionHash(r), t.ID)
+			credit, err := a.accounts.recordSolve(scoreContext, a.accounts.sessionHash(r), t)
 			cancelScore()
 			if err != nil {
 				log.Printf("LectureMate score: %v", err)

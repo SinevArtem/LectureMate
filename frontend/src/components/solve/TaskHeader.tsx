@@ -4,7 +4,8 @@ import {
   TrendingUp,
   Maximize2,
 } from 'lucide-react'
-import { difficultyLabel, type Task } from '../../data/quadratics'
+import { difficultyLabel, ogeTopicLabel, taskKindLabel, type Task } from '../../data/tasks'
+import { TaskStatement } from './TaskStatement'
 import { cn } from '../../lib/utils'
 import { useFullscreen } from '../../context/FullscreenContext'
 
@@ -35,8 +36,9 @@ export function TaskHeader({
     <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="rounded-md bg-surface-2 px-2 py-1 font-medium text-text">
-          Квадратное уравнение
+          {taskKindLabel[task.kind]}
         </span>
+        {task.topic && <span className="text-muted">{ogeTopicLabel[task.topic]}</span>}
         <span
           className={cn(
             'ml-auto rounded-md border px-2 py-1 font-medium',
@@ -47,7 +49,7 @@ export function TaskHeader({
         </span>
       </div>
 
-      <p className="text-base leading-relaxed text-text">Решите уравнение {task.equation}</p>
+      <TaskStatement task={task} />
 
       <div className="flex flex-wrap items-center gap-2">
         <button

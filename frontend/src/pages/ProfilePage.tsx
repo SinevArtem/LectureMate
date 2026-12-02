@@ -5,8 +5,9 @@ import { ActivityCalendar } from '../components/profile/ActivityCalendar'
 import { Avatar } from '../components/profile/Avatar'
 import { FriendRequestDot } from '../components/profile/FriendRequestDot'
 import { Card } from '../components/ui/Card'
+import { TaskExpression } from '../components/ui/TaskExpression'
 import { accountAction, fetchProfile, saveAvatar, type Profile } from '../data/profile'
-import { difficultyLabel } from '../data/quadratics'
+import { difficultyLabel, taskKindLabel } from '../data/tasks'
 
 const pageSize = 20
 const formatDateTime = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' })
@@ -203,7 +204,12 @@ function ProfileView({ target, hasFriendRequests, onSessionChange }: ProfileProp
             {profile.tasks.map((task) => (
               <li key={task.id}>
                 <Link to={'/solve?task=' + task.id} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-2">
-                  <span>{task.equation}<span className="mt-1 block text-xs text-muted">{difficultyLabel[task.difficulty]} · <time dateTime={task.solvedAt}>{formatDateTime.format(new Date(task.solvedAt))}</time></span></span>
+                  <span>
+                    <TaskExpression task={task} />
+                    <span className="mt-1 block text-xs text-muted">
+                      {task.kind !== 'quadratic' && taskKindLabel[task.kind] + ' · '}{difficultyLabel[task.difficulty]} · <time dateTime={task.solvedAt}>{formatDateTime.format(new Date(task.solvedAt))}</time>
+                    </span>
+                  </span>
                   <span className="shrink-0 text-sm font-medium text-accent">+{task.points}</span>
                 </Link>
               </li>

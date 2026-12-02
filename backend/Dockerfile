@@ -3,7 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
-COPY profiles.sql ./
+COPY profiles.sql oge.sql ./
 RUN CGO_ENABLED=0 go build -trimpath -o /lecturemate .
 
 FROM scratch

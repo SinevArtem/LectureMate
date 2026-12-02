@@ -150,6 +150,9 @@ func TestProfileAndScoring(t *testing.T) {
 	if value := recognize(easy, "x_1=3\\\\x_2=2", nil); value == nil || value.Saved || value.Points != 0 {
 		t.Fatal("guest should get validation but no points", value)
 	}
+	if value := recognize("oge6_01", `\frac{3}{8}+\frac{5}{16}=\frac{11}{16}`, cookie); value != nil {
+		t.Fatal("an ordinary fraction is not a blank-compatible final answer")
+	}
 	for _, tt := range []struct {
 		task, answer string
 		points       int
@@ -158,6 +161,10 @@ func TestProfileAndScoring(t *testing.T) {
 		{easy, "x_1=3\\\\x_2=2", 0},
 		{"q_2_-7_3", "x_1=3\\\\x_2=1/2", 2},
 		{"q_1_0_1", "нет действительных корней", 3},
+		{"oge6_01", `\begin{aligned}\frac{3}{8}+\frac{5}{16}&=\frac{6+5}{16}\\&=\frac{11}{16}\\\text{Ответ: } 0{,}6875\end{aligned}`, 1},
+		{"oge6_01", "0,6875", 0},
+		{"oge8_09", `\sqrt{7}\cdot\sqrt{28}=\sqrt{196}=14`, 2},
+		{"oge8_09", "14", 0},
 	} {
 		value := recognize(tt.task, tt.answer, cookie)
 		if value == nil || !value.Saved || value.Points != tt.points {
@@ -190,7 +197,36 @@ func TestProfileAndScoring(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &result); w.Code != 200 || err != nil {
 		t.Fatalf("profile: %d %s", w.Code, w.Body)
 	}
-	if result.Username != name || result.Stats != (profileStats{Solved: 3, Points: 6, Easy: 1, Medium: 1, Hard: 1}) || len(result.Tasks) != 3 {
+	if result.Username != name || result.Stats != (profileStats{Solved: 5, Points: 9, Easy: 2, Medium: 2, Hard: 1}) ||
+		len(result.Tasks) != 5 || result.Tasks[0].Kind != oge8Kind || result.Tasks[0].Topic != "powers-roots" ||
+		result.Tasks[1].Kind != oge6Kind {
 		t.Fatalf("unexpected profile: %#v", result)
+	}
+	cookie = login.Result().Cookies()[0]
+	if value := recognize("oge7_001", "2", cookie); value != nil {
+		t.Fatal("an incorrect choice must not award points")
+	}
+	if value := recognize("oge9_110", "x_1=-6\\\\x_2=5", cookie); value != nil {
+		t.Fatal("exam quadratic requires the blank-compatible answer")
+	}
+	for _, exercise := range []struct {
+		id, work string
+		points   int
+	}{
+		{"oge7_001", `-30<a<-29\\1`, 1},
+		{"oge9_001", `6x=-105\\x=-17,5`, 1},
+		{"oge9_110", `x_1=-6\\x_2=5\\-65`, 2},
+		{"oge10_001", `P(A)=0,14\\P=\frac{29}{100}=0,29`, 1},
+		{"oge10_001", "0,29", 0},
+	} {
+		value := recognize(exercise.id, exercise.work, cookie)
+		if value == nil || !value.Saved || value.Points != exercise.points {
+			t.Fatalf("%s: got %#v, want %d", exercise.id, value, exercise.points)
+		}
+	}
+	w = read(cookie)
+	if err := json.Unmarshal(w.Body.Bytes(), &result); w.Code != 200 || err != nil || result.Stats.Solved != 9 || result.Stats.Points != 14 ||
+		result.Tasks[0].Kind != oge10Kind || result.Tasks[0].Details.Figure.Kind != "venn" {
+		t.Fatalf("unexpected exam task stats: %s", w.Body)
 	}
 }

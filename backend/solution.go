@@ -17,6 +17,10 @@ type solutionReview struct {
 	noRoots      bool
 }
 
+func (s *solutionReview) breakChain() {
+	s.continuation = ""
+}
+
 func (s *solutionReview) solved() bool {
 	if s.task.Discriminant < 0 {
 		return s.noRoots
