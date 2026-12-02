@@ -29,9 +29,9 @@ func (c testCatalog) get(_ context.Context, id string) (task, error) {
 	}
 	switch id {
 	case "q_1_-5_6":
-		return task{ID: id, Equation: "x² − 5x + 6 = 0", Difficulty: "easy", Discriminant: 1}, nil
+		return task{ID: id, Equation: "x² − 5x + 6 = 0", Difficulty: "easy", A: 1, B: -5, C: 6, Discriminant: 1}, nil
 	case "q_1_6_9":
-		return task{ID: id, Equation: "x² + 6x + 9 = 0", Difficulty: "easy", Discriminant: 0}, nil
+		return task{ID: id, Equation: "x² + 6x + 9 = 0", Difficulty: "easy", A: 1, B: 6, C: 9, Discriminant: 0}, nil
 	default:
 		return task{}, sql.ErrNoRows
 	}
@@ -94,11 +94,11 @@ func TestAPI(t *testing.T) {
 			t.Errorf("invalid cropped image: %v", err)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"message": map[string]string{"content": "\\begin{aligned}D&=25-24\\\\&=1\\end{aligned}"},
+			"message": map[string]string{"content": "\\begin{aligned}D&=25-24\\\\&=1\\\\x_1&=2\\\\x_2&=4\\end{aligned}"},
 		})
 	}))
 	defer ollama.Close()
-	app := apiHandler(testCatalog{}, ocrClient{http: ollama.Client(), url: ollama.URL + "/api/chat", model: "test"})
+	app := apiHandler(testCatalog{}, ocrClient{http: ollama.Client(), url: ollama.URL + "/api/chat", model: "test"}, nil)
 
 	for _, path := range []string{"/api/health", "/api/tasks", "/api/tasks/next", "/api/tasks/q_1_-5_6"} {
 		w := httptest.NewRecorder()
@@ -128,8 +128,9 @@ func TestAPI(t *testing.T) {
 	app.ServeHTTP(w, req)
 	var result recognitionResponse
 	err := json.Unmarshal(w.Body.Bytes(), &result)
-	if w.Code != 200 || err != nil || len(result.Rows) != 2 ||
-		result.Rows[0].Status != "correct" || result.Rows[1].Status != "correct" || result.Rows[1].Line != 2 {
+	if w.Code != 200 || err != nil || len(result.Rows) != 4 ||
+		result.Rows[0].Status != "correct" || result.Rows[1].Status != "correct" ||
+		result.Rows[2].Status != "correct" || result.Rows[3].Status != "incorrect" || result.Rows[3].Line != 4 {
 		t.Fatalf("unexpected OCR reply: %d %s", w.Code, w.Body)
 	}
 }

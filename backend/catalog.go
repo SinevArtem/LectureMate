@@ -9,6 +9,9 @@ import (
 )
 
 type task struct {
+	A            int    `json:"-"`
+	B            int    `json:"-"`
+	C            int    `json:"-"`
 	ID           string `json:"id"`
 	Equation     string `json:"equation"`
 	Difficulty   string `json:"difficulty"`
@@ -62,8 +65,8 @@ func (c postgresCatalog) get(ctx context.Context, id string) (task, error) {
 	}
 	var result task
 	err := c.db.QueryRowContext(ctx, "SELECT "+publicTaskFields+
-		", discriminant FROM quadratic_equations WHERE id = $1", id).
-		Scan(&result.ID, &result.Equation, &result.Difficulty, &result.Discriminant)
+		", a, b, c, discriminant FROM quadratic_equations WHERE id = $1", id).
+		Scan(&result.ID, &result.Equation, &result.Difficulty, &result.A, &result.B, &result.C, &result.Discriminant)
 	return result, err
 }
 

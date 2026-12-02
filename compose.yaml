@@ -14,6 +14,7 @@ services:
     build: ./backend
     environment:
       LECTUREMATE_HOST: 0.0.0.0
+      LECTUREMATE_SECURE_COOKIES: "1"
       OLLAMA_URL: http://ollama:11434
       OCR_MODEL: ${OCR_MODEL:-glm-ocr:bf16}
       PGHOST: database

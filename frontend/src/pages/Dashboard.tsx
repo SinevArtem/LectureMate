@@ -2,17 +2,14 @@ import { Link } from 'react-router-dom'
 import {
   PencilLine,
   Library,
-  TrendingUp,
   Sparkles,
   ScanLine,
   ArrowRight,
-  Target,
-  Clock,
   Timer,
   ArrowUpRight,
+  UserRound,
 } from 'lucide-react'
 import { Card } from '../components/ui/Card'
-import { usePracticeSession } from '../hooks/usePracticeSession'
 
 const quickActions = [
   {
@@ -31,19 +28,12 @@ const quickActions = [
   {
     to: '/solve',
     icon: ScanLine,
-    title: 'Проверить дискриминант',
-    desc: 'Распознать запись на доске и проверить значение D',
+    title: 'Проверить решение',
+    desc: 'Распознать вычисления и корни на доске',
   },
 ]
 
 export function Dashboard() {
-  const { completedCount, bestStreak } = usePracticeSession()
-  const stats = [
-    { icon: Target, label: 'Решено задач', value: String(completedCount) },
-    { icon: TrendingUp, label: 'Лучшая серия', value: String(bestStreak) },
-    { icon: Clock, label: 'Цель сессии', value: '10 мин' },
-  ]
-
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       {/* Приветствие */}
@@ -56,7 +46,7 @@ export function Dashboard() {
           Привет 👋
         </h1>
         <p className="mt-2 max-w-xl text-muted">
-          Решай квадратные уравнения на доске и проверяй дискриминант.
+          Решай квадратные уравнения на доске и получай баллы за верные ответы.
         </p>
       </section>
 
@@ -109,7 +99,7 @@ export function Dashboard() {
                   </span>
                 </div>
                 <p className="mt-1 max-w-lg text-sm text-muted">
-                  Запусти 10-минутную сессию: реши три задачи подряд, а LectureMate сохранит прогресс прямо в браузере.
+                  Запусти 10-минутную сессию и реши три задачи. Баллы за верные ответы сохранятся в профиле.
                 </p>
               </div>
             </div>
@@ -124,41 +114,20 @@ export function Dashboard() {
         </Card>
       </section>
 
-      {/* Статистика */}
-      <section className="mt-10">
-        <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">
-          Прогресс
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          {stats.map(({ icon: Icon, label, value }) => (
-            <Card key={label} className="flex items-center gap-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2">
-                <Icon className="h-5 w-5 text-accent" />
-              </div>
-              <div>
-                <div className="text-xl font-semibold text-text">{value}</div>
-                <div className="text-xs text-muted">{label}</div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </section>
-
-      {/* Нижний блок */}
       <section className="mt-10">
         <Card className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h3 className="font-medium text-text">Пока нет решённых задач</h3>
+            <h3 className="font-medium text-text">Твой прогресс</h3>
             <p className="mt-1 text-sm text-muted">
-              Открой доску, чтобы начать первую задачу.
+              Решённые задачи, баллы и статистика по сложности.
             </p>
           </div>
           <Link
-            to="/solve"
+            to="/profile"
             className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-bg transition hover:bg-accent-2"
           >
-            <PencilLine className="h-4 w-4" />
-            Начать решать
+            <UserRound className="h-4 w-4" />
+            Открыть профиль
           </Link>
         </Card>
       </section>

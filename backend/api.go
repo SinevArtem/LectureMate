@@ -17,17 +17,18 @@ import (
 
 const (
 	maxImageBytes = 8 << 20
-	maxRows       = 8
+	maxRows       = 16
 )
 
 type serverAPI struct {
-	catalog catalog
-	ocr     ocrClient
-	slots   chan struct{}
+	catalog  catalog
+	ocr      ocrClient
+	slots    chan struct{}
+	accounts *accounts
 }
 
-func apiHandler(c catalog, ocr ocrClient) http.Handler {
-	api := serverAPI{catalog: c, ocr: ocr, slots: make(chan struct{}, 2)}
+func apiHandler(c catalog, ocr ocrClient, profiles *accounts) http.Handler {
+	api := serverAPI{catalog: c, ocr: ocr, slots: make(chan struct{}, 2), accounts: profiles}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", api.health)
 	mux.HandleFunc("GET /api/tasks", api.list)
@@ -35,6 +36,12 @@ func apiHandler(c catalog, ocr ocrClient) http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}", api.task)
 	mux.HandleFunc("POST /api/discriminant", api.manual)
 	mux.HandleFunc("POST /api/recognize", api.recognize)
+	if profiles != nil {
+		mux.HandleFunc("POST /api/auth/register", profiles.authenticate(true))
+		mux.HandleFunc("POST /api/auth/login", profiles.authenticate(false))
+		mux.HandleFunc("POST /api/auth/logout", profiles.logout)
+		mux.HandleFunc("GET /api/profile", profiles.profile)
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		sendError(w, 404, "Маршрут не найден.")
 	})
@@ -154,8 +161,9 @@ func (a serverAPI) manual(w http.ResponseWriter, r *http.Request) {
 }
 
 type recognitionResponse struct {
-	Rows  []resultRow `json:"rows"`
-	Error string      `json:"error,omitempty"`
+	Rows       []resultRow `json:"rows"`
+	Error      string      `json:"error,omitempty"`
+	Completion *completion `json:"completion,omitempty"`
 }
 
 func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
@@ -196,14 +204,14 @@ func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(crops) > maxRows {
-		sendError(w, 422, "На снимке больше 8 строк. Выделите меньшую часть доски.")
+		sendError(w, 422, "На снимке больше "+strconv.Itoa(maxRows)+" строк. Выделите меньшую часть доски.")
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 	result := recognitionResponse{Rows: make([]resultRow, 0, len(crops))}
-	continuing := false
+	review := solutionReview{task: t}
 	for _, crop := range crops {
 		if r.Context().Err() != nil {
 			return
@@ -232,19 +240,34 @@ func (a serverAPI) recognize(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, line := range lines {
 			if len(result.Rows) == maxRows {
-				result.Error = "На снимке больше 8 строк. Выделите оставшиеся строки отдельно."
+				result.Error = "На снимке больше " + strconv.Itoa(maxRows) + " строк. Выделите оставшиеся строки отдельно."
 				send(w, 200, result)
 				return
 			}
 			var row resultRow
 			if line == "" {
 				row = resultRow{Status: "unreadable", Message: "Не удалось прочитать строку целиком. Выделите её и попробуйте ещё раз."}
-				continuing = false
+				review.continuation = ""
 			} else {
-				row, continuing = checkDiscriminant(line, t.Discriminant, continuing)
+				row = review.check(line)
 			}
 			row.Line = len(result.Rows) + 1
 			result.Rows = append(result.Rows, row)
+		}
+	}
+	if review.solved() {
+		result.Completion = &completion{}
+		if a.accounts != nil {
+			scoreContext, cancelScore := context.WithTimeout(r.Context(), 4*time.Second)
+			credit, err := a.accounts.recordSolve(scoreContext, a.accounts.sessionHash(r), t.ID)
+			cancelScore()
+			if err != nil {
+				log.Printf("LectureMate score: %v", err)
+				result.Completion = nil
+				result.Error = "Ответ проверен, но сохранить прогресс не удалось. Повторите проверку."
+			} else {
+				result.Completion = &credit
+			}
 		}
 	}
 	send(w, 200, result)

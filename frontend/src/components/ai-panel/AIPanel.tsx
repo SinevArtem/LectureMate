@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eraser, Loader2, ScanLine } from 'lucide-react'
+import { Eraser, Loader2, ScanLine, CircleCheck } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import type { Editor } from 'tldraw'
 import { useFormulaRecognition } from '../../hooks/useFormulaRecognition'
 
@@ -10,8 +11,8 @@ const statusClass = {
   unreadable: 'text-amber-300',
 }
 
-export function AIPanel({ editor, taskId }: { editor: Editor | null; taskId: string }) {
-  const { results, isRecognizing, error, recognize, checkValue, clear } = useFormulaRecognition(editor, taskId)
+export function AIPanel({ editor, taskId, onSolved }: { editor: Editor | null; taskId: string; onSolved: (taskId: string) => void }) {
+  const { results, isRecognizing, error, completion, autoEnabled, toggleAuto, recognize, checkValue, clear } = useFormulaRecognition(editor, taskId, onSolved)
   const [manualValue, setManualValue] = useState('')
   const log = useRef<HTMLDivElement>(null)
 
@@ -25,13 +26,34 @@ export function AIPanel({ editor, taskId }: { editor: Editor | null; taskId: str
         <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent/15">
           <ScanLine className="h-4 w-4 text-accent" />
         </div>
-        <h2 className="text-sm font-medium text-text">Проверка дискриминанта</h2>
+        <h2 className="text-sm font-medium text-text">Помощник по решению</h2>
       </div>
+
+      <label className="flex shrink-0 items-center gap-2 px-1 text-xs text-muted">
+        <input type="checkbox" checked={autoEnabled} onChange={(event) => toggleAuto(event.target.checked)} className="accent-accent" />
+        Автопроверка каждые 10 секунд
+      </label>
+
+      {completion && (
+        <div role="status" className="shrink-0 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-sm text-emerald-300">
+          <div className="flex items-center gap-2 font-medium">
+            <CircleCheck className="h-4 w-4" />
+            {completion.points > 0
+              ? 'Задача засчитана · +' + completion.points + (completion.points === 1 ? ' балл' : ' балла')
+              : completion.saved ? 'Задача уже засчитана' : 'Задача решена'}
+          </div>
+          {!completion.saved && (
+            <p className="mt-1 text-xs text-muted">
+              <Link to="/profile" target="_blank" rel="noopener" className="text-accent underline">Войди в профиль</Link> и перепроверь доску, чтобы сохранить результат.
+            </p>
+          )}
+        </div>
+      )}
 
       <div ref={log} role="log" aria-label="Распознанные формулы" className="min-h-0 flex-1 space-y-2 overflow-y-auto">
         {results.length === 0 && (
           <p className="rounded-xl border border-dashed border-border bg-surface-2/60 p-3 text-sm text-muted">
-            Напишите D = … на доске. Следующую строку вычисления можно начать со знака =.
+            Решайте уравнение на доске, записывая действия по строкам. Здесь появятся замечания к шагам.
           </p>
         )}
         {results.map(({ id, line, latex, status, message, manual }) => (
@@ -67,7 +89,7 @@ export function AIPanel({ editor, taskId }: { editor: Editor | null; taskId: str
       <div className="grid shrink-0 grid-cols-[1fr_auto] gap-2">
         <button
           type="button"
-          onClick={recognize}
+          onClick={() => recognize()}
           disabled={!editor || isRecognizing}
           className="flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-sm font-semibold text-bg transition enabled:hover:bg-accent-2 disabled:opacity-60"
         >

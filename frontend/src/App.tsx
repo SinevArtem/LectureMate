@@ -4,6 +4,7 @@ import { AppHeader } from './components/layout/AppHeader'
 import { Dashboard } from './pages/Dashboard'
 import { SolvePage } from './pages/SolvePage'
 import { LibraryPage } from './pages/LibraryPage'
+import { ProfilePage } from './pages/ProfilePage'
 
 function AppShell() {
   const { isFullscreen } = useFullscreen()
@@ -20,6 +21,7 @@ function AppShell() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/solve" element={<SolvePage />} />
           <Route path="/library" element={<LibraryPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
         </Routes>
       </main>
     </div>

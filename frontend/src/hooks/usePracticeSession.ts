@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-const STORAGE_KEY = 'lecturemate-practice-session'
+const STORAGE_KEY = 'lecturemate-verified-practice-session'
 const SESSION_LENGTH = 10 * 60
 
 interface SavedSession {
   secondsLeft: number
-  completedCount: number
-  bestStreak: number
+  solvedTasks: string[]
 }
 
 function readSavedSession(): SavedSession {
   if (typeof window === 'undefined') {
-    return { secondsLeft: SESSION_LENGTH, completedCount: 0, bestStreak: 0 }
+    return { secondsLeft: SESSION_LENGTH, solvedTasks: [] }
   }
 
   try {
@@ -23,17 +22,10 @@ function readSavedSession(): SavedSession {
         typeof saved.secondsLeft === 'number' && saved.secondsLeft >= 0
           ? saved.secondsLeft
           : SESSION_LENGTH,
-      completedCount:
-        typeof saved.completedCount === 'number' && saved.completedCount >= 0
-          ? saved.completedCount
-          : 0,
-      bestStreak:
-        typeof saved.bestStreak === 'number' && saved.bestStreak >= 0
-          ? saved.bestStreak
-          : 0,
+      solvedTasks: Array.isArray(saved.solvedTasks) ? saved.solvedTasks.filter((id) => typeof id === 'string') : [],
     }
   } catch {
-    return { secondsLeft: SESSION_LENGTH, completedCount: 0, bestStreak: 0 }
+    return { secondsLeft: SESSION_LENGTH, solvedTasks: [] }
   }
 }
 
@@ -71,14 +63,13 @@ export function usePracticeSession() {
 
   const reset = useCallback(() => {
     setIsRunning(false)
-    setSession({ secondsLeft: SESSION_LENGTH, completedCount: 0, bestStreak: 0 })
+    setSession({ secondsLeft: SESSION_LENGTH, solvedTasks: [] })
   }, [])
 
-  const completeTask = useCallback(() => {
-    setSession((current) => ({
+  const completeTask = useCallback((taskId: string) => {
+    setSession((current) => current.solvedTasks.includes(taskId) ? current : ({
       ...current,
-      completedCount: current.completedCount + 1,
-      bestStreak: Math.max(current.bestStreak, current.completedCount + 1),
+      solvedTasks: [...current.solvedTasks, taskId],
     }))
   }, [])
 
@@ -89,7 +80,7 @@ export function usePracticeSession() {
   }, [session.secondsLeft])
 
   return {
-    ...session,
+    completedCount: session.solvedTasks.length,
     isRunning,
     timeLabel,
     toggleRunning,

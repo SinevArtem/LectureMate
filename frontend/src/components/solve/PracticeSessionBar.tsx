@@ -1,23 +1,23 @@
-import { Pause, Play, RotateCcw, Trophy, Timer, Check } from 'lucide-react'
+import { Pause, Play, RotateCcw, Timer, ArrowRight } from 'lucide-react'
 
 interface PracticeSessionBarProps {
   timeLabel: string
   isRunning: boolean
   completedCount: number
-  bestStreak: number
+  solved: boolean
   onToggle: () => void
   onReset: () => void
-  onComplete: () => void
+  onNext: () => void
 }
 
 export function PracticeSessionBar({
   timeLabel,
   isRunning,
   completedCount,
-  bestStreak,
+  solved,
   onToggle,
   onReset,
-  onComplete,
+  onNext,
 }: PracticeSessionBarProps) {
   const progress = Math.min(completedCount, 3)
 
@@ -53,11 +53,6 @@ export function PracticeSessionBar({
           <span className="ml-1 text-xs text-muted">{progress}/3</span>
         </div>
 
-        <div className="hidden items-center gap-1 text-xs text-muted md:flex" title="Лучшая серия">
-          <Trophy className="h-3.5 w-3.5 text-accent" />
-          {bestStreak}
-        </div>
-
         <span className="min-w-[48px] text-right font-mono text-sm font-semibold tabular-nums text-text">
           {timeLabel}
         </span>
@@ -76,14 +71,12 @@ export function PracticeSessionBar({
         >
           <RotateCcw className="h-3.5 w-3.5" />
         </button>
-        <button
-          onClick={onComplete}
-          aria-label="Отметить задачу решённой и перейти дальше"
+        {solved && <button
+          onClick={onNext}
           className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
         >
-          <Check className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Готово</span>
-        </button>
+          Следующая задача <ArrowRight className="h-3.5 w-3.5" />
+        </button>}
       </div>
     </div>
   )

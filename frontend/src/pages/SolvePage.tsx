@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Minimize2 } from 'lucide-react'
 import type { Editor } from 'tldraw'
@@ -10,14 +10,14 @@ import { usePracticeSession } from '../hooks/usePracticeSession'
 import { useFullscreen } from '../context/FullscreenContext'
 import { difficultyOrder, fetchNextTask, fetchTask, type Difficulty, type Task } from '../data/quadratics'
 
-function SolveWorkspace({ taskId, isFullscreen }: { taskId: string; isFullscreen: boolean }) {
+function SolveWorkspace({ taskId, isFullscreen, onSolved }: { taskId: string; isFullscreen: boolean; onSolved: (taskId: string) => void }) {
   const [editor, setEditor] = useState<Editor | null>(null)
 
   return (
     <div className={isFullscreen ? 'flex min-h-0 flex-1' : 'flex min-h-0 flex-1 flex-col gap-3 md:flex-row'}>
       <div className="min-h-0 flex-1"><Board onMount={setEditor} /></div>
       <div className={isFullscreen ? 'hidden' : 'h-[340px] shrink-0 md:h-auto'}>
-        <AIPanel editor={editor} taskId={taskId} />
+        <AIPanel editor={editor} taskId={taskId} onSolved={onSolved} />
       </div>
     </div>
   )
@@ -28,6 +28,12 @@ export function SolvePage() {
   const requestedId = searchParams.get('task') ?? 'q_1_-5_6'
   const { isFullscreen, exit } = useFullscreen()
   const practiceSession = usePracticeSession()
+  const { completeTask } = practiceSession
+  const [solvedTask, setSolvedTask] = useState('')
+  const onSolved = useCallback((id: string) => {
+    setSolvedTask(id)
+    completeTask(id)
+  }, [completeTask])
   const [loaded, setLoaded] = useState<{ id: string; task?: Task; error?: string }>()
   const current = loaded?.id === requestedId ? loaded : undefined
   const task = current?.task
@@ -61,7 +67,7 @@ export function SolvePage() {
     }
   }, [requestedId])
 
-  async function switchTask(difficulty?: Difficulty, complete = false) {
+  async function switchTask(difficulty?: Difficulty) {
     if (!task || navigation.current) return
     const request = new AbortController()
     navigation.current = request
@@ -70,7 +76,7 @@ export function SolvePage() {
     try {
       const next = await fetchNextTask(task.id, difficulty, request.signal)
       if (request.signal.aborted) return
-      if (complete) practiceSession.completeTask()
+      setSolvedTask('')
       setLoaded({ id: next.id, task: next })
       setSearchParams({ task: next.id })
     } catch (error) {
@@ -116,15 +122,15 @@ export function SolvePage() {
             timeLabel={practiceSession.timeLabel}
             isRunning={practiceSession.isRunning}
             completedCount={practiceSession.completedCount}
-            bestStreak={practiceSession.bestStreak}
+            solved={solvedTask === task.id}
             onToggle={practiceSession.toggleRunning}
             onReset={practiceSession.reset}
-            onComplete={() => switchTask(undefined, true)}
+            onNext={() => switchTask()}
           />
           {transitionError && <p role="alert" className="text-rose-300">{transitionError}</p>}
         </>
       )}
-      <SolveWorkspace key={task.id} taskId={task.id} isFullscreen={isFullscreen} />
+      <SolveWorkspace key={task.id} taskId={task.id} isFullscreen={isFullscreen} onSolved={onSolved} />
     </div>
   )
 }

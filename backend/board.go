@@ -22,7 +22,7 @@ func decodeBoard(data []byte) (image.Image, error) {
 
 func findRows(board image.Image) []image.Rectangle {
 	bounds := board.Bounds()
-	minGap := max(4, (min(bounds.Dx(), bounds.Dy())+25)/50)
+	minGap := min(12, max(4, (min(bounds.Dx(), bounds.Dy())+25)/50))
 	var bands []image.Rectangle
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		left, right := bounds.Max.X, bounds.Min.X
@@ -53,7 +53,7 @@ func findRows(board image.Image) []image.Rectangle {
 		if i > 0 {
 			prev := bands[i-1]
 			gap := band.Min.Y - prev.Max.Y
-			if fractionBars[i] || fractionBars[i-1] || 3*gap < min(prev.Dy(), band.Dy()) {
+			if fractionBars[i] || fractionBars[i-1] || isDetachedMark(prev, band, gap) {
 				rows[len(rows)-1] = rows[len(rows)-1].Union(band)
 				continue
 			}
@@ -61,6 +61,16 @@ func findRows(board image.Image) []image.Rectangle {
 		rows = append(rows, band)
 	}
 	return rows
+}
+
+// A close gap alone does not join two full steps. Small superscripts and
+// subscripts can share a line with a taller, horizontally aligned expression.
+func isDetachedMark(a, b image.Rectangle, gap int) bool {
+	if a.Dy() > b.Dy() {
+		a, b = b, a
+	}
+	return 2*a.Dy() <= b.Dy() && 3*a.Dx() <= b.Dx() && 3*gap <= a.Dy() &&
+		a.Min.X < b.Max.X && b.Min.X < a.Max.X
 }
 
 func isFractionBar(bar, above, below image.Rectangle) bool {

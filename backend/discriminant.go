@@ -72,6 +72,10 @@ func splitOcrLines(latex string) []string {
 }
 
 func checkDiscriminant(latex string, expected int, continuing bool) (resultRow, bool) {
+	return checkDiscriminantValue(latex, big.NewRat(int64(expected), 1), continuing)
+}
+
+func checkDiscriminantValue(latex string, expected *big.Rat, continuing bool) (resultRow, bool) {
 	row := resultRow{Latex: latex, Status: "unchecked"}
 	parts := strings.Split(stripMath(latex), "=")
 	left := strings.TrimSpace(discriminantD.ReplaceAllString(strings.TrimSpace(parts[0]), "$1"))
@@ -110,7 +114,7 @@ func checkDiscriminant(latex string, expected int, continuing bool) (resultRow, 
 		return row, true
 	}
 	result := "D = " + previous.RatString()
-	if previous.Cmp(big.NewRat(int64(expected), 1)) == 0 {
+	if previous.Cmp(expected) == 0 {
 		row.Status, row.Message = "correct", result+" — верный дискриминант."
 	} else {
 		row.Status = "incorrect"
