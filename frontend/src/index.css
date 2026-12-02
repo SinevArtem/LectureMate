@@ -16,6 +16,10 @@
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+@utility control-feedback {
+  @apply cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed;
+}
+
 html, body, #root {
   height: 100%;
   margin: 0;

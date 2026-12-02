@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 type completion struct {
@@ -51,11 +53,30 @@ type solvedTask struct {
 }
 
 type profileResponse struct {
-	Username string       `json:"username"`
-	Stats    profileStats `json:"stats"`
-	Tasks    []solvedTask `json:"tasks"`
-	HasMore  bool         `json:"hasMore"`
+	student
+	Stats    profileStats  `json:"stats"`
+	Tasks    []solvedTask  `json:"tasks"`
+	HasMore  bool          `json:"hasMore"`
+	Activity solveActivity `json:"activity"`
 }
+
+type solveActivity struct {
+	Start string         `json:"start"`
+	Today string         `json:"today"`
+	Days  map[string]int `json:"days"`
+}
+
+type profileQuery struct {
+	username string
+	offset   int
+	location *time.Location
+	day      time.Time
+}
+
+const profileDateFormat = "2006-01-02"
+const activityDays = 365
+
+var errHiddenProfile = errors.New("profile is unavailable to this viewer")
 
 func (a *accounts) profile(w http.ResponseWriter, r *http.Request) {
 	hash := a.sessionHash(r)
@@ -63,20 +84,38 @@ func (a *accounts) profile(w http.ResponseWriter, r *http.Request) {
 		sendError(w, 401, "Войдите, чтобы открыть профиль.")
 		return
 	}
-	offset := 0
-	if value := r.URL.Query().Get("offset"); value != "" {
+	values := r.URL.Query()
+	query := profileQuery{username: strings.ToLower(r.PathValue("username")), location: time.UTC}
+	if value := values.Get("offset"); value != "" {
 		var err error
-		offset, err = strconv.Atoi(value)
-		if err != nil || offset < 0 || offset > 10000 {
+		query.offset, err = strconv.Atoi(value)
+		if err != nil || query.offset < 0 || query.offset > 10000 {
 			sendError(w, 400, "Некорректная страница профиля.")
+			return
+		}
+	}
+	if zone := values.Get("timeZone"); zone != "" && zone != "Local" && len(zone) <= 64 {
+		if location, err := time.LoadLocation(zone); err == nil {
+			query.location = location
+		}
+	}
+	if value := values.Get("day"); value != "" {
+		var err error
+		query.day, err = time.ParseInLocation(profileDateFormat, value, query.location)
+		if err != nil || len(value) != len(profileDateFormat) {
+			sendError(w, 400, "Некорректная дата.")
 			return
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	result, err := a.readProfile(ctx, hash, offset)
+	result, err := a.readProfile(ctx, hash, query)
 	if errors.Is(err, sql.ErrNoRows) {
 		sendError(w, 401, "Войдите, чтобы открыть профиль.")
+		return
+	}
+	if errors.Is(err, errHiddenProfile) {
+		sendError(w, 404, "Профиль доступен владельцу и его друзьям.")
 		return
 	}
 	if err != nil {
@@ -86,9 +125,8 @@ func (a *accounts) profile(w http.ResponseWriter, r *http.Request) {
 	send(w, 200, result)
 }
 
-func (a *accounts) readProfile(ctx context.Context, hash []byte, offset int) (profileResponse, error) {
-	const pageSize = 20
-	result := profileResponse{Tasks: make([]solvedTask, 0, pageSize)}
+func (a *accounts) readProfile(ctx context.Context, hash []byte, query profileQuery) (profileResponse, error) {
+	var result profileResponse
 	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return result, err
@@ -96,12 +134,28 @@ func (a *accounts) readProfile(ctx context.Context, hash []byte, offset int) (pr
 	defer tx.Rollback()
 	var id int64
 	err = tx.QueryRowContext(ctx, `
-		SELECT account.id, account.username FROM lecturemate_accounts account
+		SELECT account.id, account.username, avatar.updated_at FROM lecturemate_accounts account
 		JOIN lecturemate_sessions session ON session.account_id = account.id
+		LEFT JOIN lecturemate_avatars avatar ON avatar.account_id = account.id
 		WHERE session.token_hash = $1 AND session.expires_at > now()
-	`, hash).Scan(&id, &result.Username)
+	`, hash).Scan(&id, &result.Username, &result.AvatarUpdatedAt)
 	if err != nil {
 		return result, err
+	}
+	if query.username != "" && query.username != result.Username {
+		err := tx.QueryRowContext(ctx, `
+			SELECT account.id, account.username, avatar.updated_at FROM lecturemate_accounts account
+			JOIN lecturemate_friendships f
+				ON f.lower_id = least($1, account.id) AND f.higher_id = greatest($1, account.id) AND f.accepted
+			LEFT JOIN lecturemate_avatars avatar ON avatar.account_id = account.id
+			WHERE account.username = $2
+		`, id, query.username).Scan(&id, &result.Username, &result.AvatarUpdatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return result, errHiddenProfile
+		}
+		if err != nil {
+			return result, err
+		}
 	}
 	s := &result.Stats
 	err = tx.QueryRowContext(ctx, `
@@ -114,25 +168,68 @@ func (a *accounts) readProfile(ctx context.Context, hash []byte, offset int) (pr
 	if err != nil {
 		return result, err
 	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT q.id, q.equation, q.difficulty, s.points, s.solved_at
-		FROM lecturemate_solves s JOIN quadratic_equations q ON q.id = s.task_id WHERE s.account_id = $1
-		ORDER BY s.solved_at DESC, s.task_id LIMIT $2 OFFSET $3
-	`, id, pageSize, offset)
+	result.Tasks, result.HasMore, err = profileTasks(ctx, tx, id, query)
 	if err != nil {
 		return result, err
 	}
+	result.Activity, err = profileActivity(ctx, tx, id, query.location)
+	if err != nil {
+		return result, err
+	}
+	return result, tx.Commit()
+}
+
+func profileTasks(ctx context.Context, tx *sql.Tx, id int64, query profileQuery) ([]solvedTask, bool, error) {
+	const pageSize = 20
+	statement := `
+		SELECT q.id, q.equation, q.difficulty, s.points, s.solved_at
+		FROM lecturemate_solves s JOIN quadratic_equations q ON q.id = s.task_id WHERE s.account_id = $1
+	`
+	args := []any{id, pageSize + 1, query.offset}
+	if !query.day.IsZero() {
+		statement += " AND s.solved_at >= $4 AND s.solved_at < $5"
+		args = append(args, query.day, query.day.AddDate(0, 0, 1))
+	}
+	rows, err := tx.QueryContext(ctx, statement+" ORDER BY s.solved_at DESC, s.task_id LIMIT $2 OFFSET $3", args...)
+	if err != nil {
+		return nil, false, err
+	}
 	defer rows.Close()
+	tasks := make([]solvedTask, 0, pageSize)
 	for rows.Next() {
 		var task solvedTask
 		if err := rows.Scan(&task.ID, &task.Equation, &task.Difficulty, &task.Points, &task.SolvedAt); err != nil {
-			return result, err
+			return nil, false, err
 		}
-		result.Tasks = append(result.Tasks, task)
+		tasks = append(tasks, task)
 	}
 	if err := rows.Err(); err != nil {
-		return result, err
+		return nil, false, err
 	}
-	result.HasMore = offset+len(result.Tasks) < s.Solved
-	return result, tx.Commit()
+	return tasks[:min(pageSize, len(tasks))], len(tasks) > pageSize, nil
+}
+
+func profileActivity(ctx context.Context, tx *sql.Tx, id int64, location *time.Location) (solveActivity, error) {
+	now := time.Now().In(location)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
+	start := today.AddDate(0, 0, 1-activityDays)
+	activity := solveActivity{
+		Start: start.Format(profileDateFormat), Today: now.Format(profileDateFormat), Days: make(map[string]int),
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT solved_at FROM lecturemate_solves
+		WHERE account_id = $1 AND solved_at >= $2 AND solved_at < $3
+	`, id, start, today.AddDate(0, 0, 1))
+	if err != nil {
+		return activity, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var solvedAt time.Time
+		if err := rows.Scan(&solvedAt); err != nil {
+			return activity, err
+		}
+		activity.Days[solvedAt.In(location).Format(profileDateFormat)]++
+	}
+	return activity, rows.Err()
 }

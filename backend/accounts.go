@@ -36,11 +36,12 @@ type loginWindow struct {
 }
 
 type accounts struct {
-	db        *sql.DB
-	secure    bool
-	hashSlots chan struct{}
-	loginMu   sync.Mutex
-	logins    map[string]loginWindow
+	db          *sql.DB
+	secure      bool
+	hashSlots   chan struct{}
+	avatarSlots chan struct{}
+	loginMu     sync.Mutex
+	logins      map[string]loginWindow
 }
 
 func initProfiles(ctx context.Context, db *sql.DB) error {
@@ -59,7 +60,10 @@ func initProfiles(ctx context.Context, db *sql.DB) error {
 }
 
 func newAccounts(db *sql.DB, secure bool) *accounts {
-	return &accounts{db: db, secure: secure, hashSlots: make(chan struct{}, 2), logins: make(map[string]loginWindow)}
+	return &accounts{
+		db: db, secure: secure, hashSlots: make(chan struct{}, 2),
+		avatarSlots: make(chan struct{}, 2), logins: make(map[string]loginWindow),
+	}
 }
 
 var usernamePattern = regexp.MustCompile(`^[\p{L}\p{N}_-]{3,30}$`)
@@ -121,10 +125,17 @@ func (a *accounts) writeCookie(w http.ResponseWriter, value string, maxAge int) 
 	})
 }
 
-func allowAccountRequest(w http.ResponseWriter, r *http.Request) bool {
+func allowAccountOrigin(w http.ResponseWriter, r *http.Request) bool {
 	site := r.Header.Get("Sec-Fetch-Site")
 	if site == "cross-site" || site == "same-site" {
 		sendError(w, 403, "Этот запрос разрешён только с сайта LectureMate.")
+		return false
+	}
+	return true
+}
+
+func allowAccountRequest(w http.ResponseWriter, r *http.Request) bool {
+	if !allowAccountOrigin(w, r) {
 		return false
 	}
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -133,6 +144,25 @@ func allowAccountRequest(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+func (a *accounts) identify(w http.ResponseWriter, r *http.Request, ctx context.Context) (int64, bool) {
+	hash := a.sessionHash(r)
+	var id int64
+	if hash != nil {
+		err := a.db.QueryRowContext(ctx, `
+			SELECT account_id FROM lecturemate_sessions WHERE token_hash = $1 AND expires_at > now()
+		`, hash).Scan(&id)
+		switch {
+		case err == nil:
+			return id, true
+		case !errors.Is(err, sql.ErrNoRows):
+			accountFailure(w, err)
+			return 0, false
+		}
+	}
+	sendError(w, 401, "Войдите в профиль.")
+	return 0, false
 }
 
 func accountFailure(w http.ResponseWriter, err error) {

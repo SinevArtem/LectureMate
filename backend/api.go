@@ -41,6 +41,16 @@ func apiHandler(c catalog, ocr ocrClient, profiles *accounts) http.Handler {
 		mux.HandleFunc("POST /api/auth/login", profiles.authenticate(false))
 		mux.HandleFunc("POST /api/auth/logout", profiles.logout)
 		mux.HandleFunc("GET /api/profile", profiles.profile)
+		mux.HandleFunc("GET /api/profile/{username}", profiles.profile)
+		mux.HandleFunc("PUT /api/profile/avatar", profiles.uploadAvatar)
+		mux.HandleFunc("DELETE /api/profile/avatar", profiles.deleteAvatar)
+		mux.HandleFunc("GET /api/avatars/{username}", profiles.avatar)
+		mux.HandleFunc("GET /api/friends", profiles.friends)
+		mux.HandleFunc("GET /api/friends/requests", profiles.friendRequests)
+		mux.HandleFunc("GET /api/friends/search", profiles.searchFriends)
+		mux.HandleFunc("POST /api/friends/{username}/request", profiles.changeFriendship(requestFriendship))
+		mux.HandleFunc("POST /api/friends/{username}/accept", profiles.changeFriendship(acceptFriendship))
+		mux.HandleFunc("DELETE /api/friends/{username}", profiles.changeFriendship(deleteFriendship))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		sendError(w, 404, "Маршрут не найден.")
