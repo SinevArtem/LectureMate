@@ -2,20 +2,18 @@ import {
   RefreshCw,
   TrendingDown,
   TrendingUp,
-  Lightbulb,
   Maximize2,
 } from 'lucide-react'
-import type { Task } from '../../data/tasks'
-import { difficultyLabel } from '../../data/tasks'
+import { difficultyLabel, type Task } from '../../data/quadratics'
 import { cn } from '../../lib/utils'
 import { useFullscreen } from '../../context/FullscreenContext'
 
 interface TaskHeaderProps {
   task: Task
+  isSwitching: boolean
   onNext: () => void
   onEasier: () => void
   onHarder: () => void
-  onHint: () => void
 }
 
 const difficultyStyle = {
@@ -26,10 +24,10 @@ const difficultyStyle = {
 
 export function TaskHeader({
   task,
+  isSwitching,
   onNext,
   onEasier,
   onHarder,
-  onHint,
 }: TaskHeaderProps) {
   const { enter } = useFullscreen()
 
@@ -37,9 +35,8 @@ export function TaskHeader({
     <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="rounded-md bg-surface-2 px-2 py-1 font-medium text-text">
-          {task.code}
+          Квадратное уравнение
         </span>
-        <span className="text-muted">{task.title}</span>
         <span
           className={cn(
             'ml-auto rounded-md border px-2 py-1 font-medium',
@@ -50,11 +47,12 @@ export function TaskHeader({
         </span>
       </div>
 
-      <p className="text-base leading-relaxed text-text">{task.statement}</p>
+      <p className="text-base leading-relaxed text-text">Решите уравнение {task.equation}</p>
 
       <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={onNext}
+          disabled={isSwitching}
           className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-sm text-text transition hover:border-accent/50"
         >
           <RefreshCw className="h-3.5 w-3.5" />
@@ -63,6 +61,7 @@ export function TaskHeader({
 
         <button
           onClick={onEasier}
+          disabled={isSwitching || task.difficulty === 'easy'}
           className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-sm text-text transition hover:border-emerald-500/50"
         >
           <TrendingDown className="h-3.5 w-3.5" />
@@ -71,6 +70,7 @@ export function TaskHeader({
 
         <button
           onClick={onHarder}
+          disabled={isSwitching || task.difficulty === 'hard'}
           className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-sm text-text transition hover:border-rose-500/50"
         >
           <TrendingUp className="h-3.5 w-3.5" />
@@ -78,17 +78,9 @@ export function TaskHeader({
         </button>
 
         <button
-          onClick={onHint}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-accent/15 px-3 py-1.5 text-sm font-medium text-accent transition hover:bg-accent/25"
-        >
-          <Lightbulb className="h-3.5 w-3.5" />
-          Подсказка
-        </button>
-
-        <button
           onClick={enter}
           title="Развернуть доску на весь экран"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-sm text-text transition hover:border-accent/50"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-sm text-text transition hover:border-accent/50"
         >
           <Maximize2 className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Развернуть</span>

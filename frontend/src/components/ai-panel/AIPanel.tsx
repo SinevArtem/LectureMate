@@ -1,103 +1,86 @@
-import { AnimatePresence, motion } from 'framer-motion'
-import { Sparkles, Play, Loader2, Eraser, Wifi, WifiOff } from 'lucide-react'
-import type { AIAnalysisStatus, Hint, TaskType } from '../../types/ai'
-import { TaskTypeBadge } from './TaskTypeBadge'
-import { HintCard } from './HintCard'
+import { useEffect, useRef, useState } from 'react'
+import { Eraser, Loader2, ScanLine } from 'lucide-react'
+import type { Editor } from 'tldraw'
+import { useFormulaRecognition } from '../../hooks/useFormulaRecognition'
 
-interface AIPanelProps {
-  taskType: TaskType | null
-  hints: Hint[]
-  isAnalyzing: boolean
-  status: AIAnalysisStatus
-  error: string | null
-  onRetry: () => void
-  onSolveAll: () => void
-  onClear: () => void
+const statusClass = {
+  correct: 'text-emerald-300',
+  incorrect: 'text-rose-300',
+  unchecked: 'text-muted',
+  unreadable: 'text-amber-300',
 }
 
-export function AIPanel({
-  taskType,
-  hints,
-  isAnalyzing,
-  status,
-  error,
-  onRetry,
-  onSolveAll,
-  onClear,
-}: AIPanelProps) {
+export function AIPanel({ editor, taskId }: { editor: Editor | null; taskId: string }) {
+  const { results, isRecognizing, error, recognize, checkValue, clear } = useFormulaRecognition(editor, taskId)
+  const [manualValue, setManualValue] = useState('')
+  const log = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [results])
+
   return (
     <aside className="flex h-full w-full flex-col gap-3 rounded-2xl border border-border bg-surface p-3 md:w-[340px]">
-      {/* Заголовок */}
       <div className="flex items-center gap-2 px-1">
         <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent/15">
-          <Sparkles className="h-4 w-4 text-accent" />
+          <ScanLine className="h-4 w-4 text-accent" />
         </div>
-        <div className="text-sm font-medium text-text">ИИ-помощник</div>
-        {isAnalyzing && (
-          <Loader2 className="ml-auto h-4 w-4 animate-spin text-accent" />
-        )}
-        {!isAnalyzing && status === 'ready' && <Wifi className="ml-auto h-4 w-4 text-success" />}
-        {status === 'error' && <WifiOff className="ml-auto h-4 w-4 text-error" />}
+        <h2 className="text-sm font-medium text-text">Проверка дискриминанта</h2>
       </div>
 
-      <div className="rounded-lg bg-surface-2/70 px-2.5 py-2 text-xs text-muted">
-        {status === 'connecting' && 'Подключаюсь к AI-сервису…'}
-        {status === 'streaming' && 'Анализирую последние штрихи…'}
-        {status === 'ready' && 'Помощник следит за решением в реальном времени'}
-        {status === 'idle' && 'Помощник готов к анализу'}
-        {status === 'error' && (
-          <span className="flex items-center justify-between gap-2 text-error">
-            <span>{error ?? 'Сервис временно недоступен'}</span>
-            <button onClick={onRetry} className="font-semibold underline">Повторить</button>
-          </span>
+      <div ref={log} role="log" aria-label="Распознанные формулы" className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+        {results.length === 0 && (
+          <p className="rounded-xl border border-dashed border-border bg-surface-2/60 p-3 text-sm text-muted">
+            Напишите D = … на доске. Следующую строку вычисления можно начать со знака =.
+          </p>
         )}
-      </div>
-
-      {/* Тип задачи / пустое состояние */}
-      <div className="shrink-0">
-        {taskType ? (
-          <TaskTypeBadge taskType={taskType} />
-        ) : (
-          <div className="rounded-xl border border-dashed border-border bg-surface-2/60 p-3 text-sm text-muted">
-            {isAnalyzing
-              ? 'Распознаю условие задачи…'
-              : 'Напишите условие задачи — определю её тип.'}
+        {results.map(({ id, line, latex, status, message, manual }) => (
+          <div key={id} className="rounded-xl border border-border bg-surface-2 p-3">
+            <p className="mb-1 text-xs text-muted">{manual ? 'Ручной ввод' : 'Строка ' + line}</p>
+            {latex && <pre className="whitespace-pre-wrap break-all font-mono text-sm text-text">{latex}</pre>}
+            <p className={`mt-2 text-sm ${statusClass[status]}`}>{message}</p>
           </div>
-        )}
+        ))}
       </div>
 
-      {/* Лента подсказок */}
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
-        <AnimatePresence mode="popLayout">
-          {hints.map((h) => (
-            <HintCard key={h.id} hint={h} />
-          ))}
-        </AnimatePresence>
+      {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
 
-        {hints.length === 0 && taskType && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="rounded-xl border border-dashed border-border p-3 text-sm text-muted"
-          >
-            Пока всё верно — продолжайте решать.
-          </motion.div>
-        )}
-      </div>
+      <details className="shrink-0 text-sm text-muted">
+        <summary className="cursor-pointer">Ввести D вручную</summary>
+        <form className="mt-2 flex gap-2" onSubmit={(event) => {
+          event.preventDefault()
+          if (manualValue.trim()) void checkValue(manualValue)
+        }}>
+          <input
+            type="text"
+            aria-label="Значение дискриминанта"
+            value={manualValue}
+            maxLength={9}
+            placeholder="Значение D"
+            onChange={(event) => setManualValue(event.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-border bg-surface-2 px-2 py-1 text-text"
+          />
+          <button type="submit" disabled={isRecognizing || !manualValue.trim()} className="rounded-lg border border-border px-2 py-1 text-text disabled:opacity-50">Проверить</button>
+        </form>
+      </details>
 
-      {/* Кнопки действий */}
       <div className="grid shrink-0 grid-cols-[1fr_auto] gap-2">
         <button
-          onClick={onSolveAll}
-          className="flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-sm font-semibold text-bg transition hover:bg-accent-2"
+          type="button"
+          onClick={recognize}
+          disabled={!editor || isRecognizing}
+          className="flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-sm font-semibold text-bg transition enabled:hover:bg-accent-2 disabled:opacity-60"
         >
-          <Play className="h-4 w-4" />
-          Решить всю задачу
+          {isRecognizing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
+          {isRecognizing ? 'Распознаю…' : 'Распознать с доски'}
         </button>
         <button
-          onClick={onClear}
-          title="Сбросить подсказки"
-          className="flex items-center justify-center rounded-xl border border-border bg-surface-2 px-3 text-muted transition hover:text-text"
+          type="button"
+          onClick={clear}
+          disabled={isRecognizing || (!results.length && !error)}
+          aria-label="Очистить чат"
+          title="Очистить чат"
+          className="flex items-center justify-center rounded-xl border border-border bg-surface-2 px-3 text-muted transition enabled:hover:text-text disabled:opacity-50"
         >
           <Eraser className="h-4 w-4" />
         </button>

@@ -1,0 +1,4 @@
+node_modules
+*_test.go
+bin
+.env*

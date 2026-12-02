@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import type { Task } from '../../data/tasks'
-import { difficultyLabel } from '../../data/tasks'
+import { difficultyLabel, type Task } from '../../data/quadratics'
 import { cn } from '../../lib/utils'
 
 const difficultyStyle = {
@@ -19,9 +18,6 @@ export function TaskListItem({ task }: { task: Task }) {
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-md bg-surface-2 px-2 py-0.5 text-muted">
-              {task.code}
-            </span>
             <span
               className={cn(
                 'rounded-md border px-2 py-0.5 font-medium',
@@ -32,7 +28,7 @@ export function TaskListItem({ task }: { task: Task }) {
             </span>
           </div>
           <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-text">
-            {task.statement}
+            {task.equation}
           </p>
         </div>
 

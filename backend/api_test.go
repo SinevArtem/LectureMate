@@ -1,0 +1,169 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+type testCatalog struct {
+	err error
+}
+
+func (c testCatalog) get(_ context.Context, id string) (task, error) {
+	if c.err != nil {
+		return task{}, c.err
+	}
+	switch id {
+	case "q_1_-5_6":
+		return task{ID: id, Equation: "x² − 5x + 6 = 0", Difficulty: "easy", Discriminant: 1}, nil
+	case "q_1_6_9":
+		return task{ID: id, Equation: "x² + 6x + 9 = 0", Difficulty: "easy", Discriminant: 0}, nil
+	default:
+		return task{}, sql.ErrNoRows
+	}
+}
+
+func (c testCatalog) list(ctx context.Context, _, _ string, _ int) (taskPage, error) {
+	item, err := c.get(ctx, "q_1_-5_6")
+	return taskPage{Tasks: []task{item}}, err
+}
+
+func (c testCatalog) next(ctx context.Context, _, _ string) (task, error) {
+	return c.get(ctx, "q_1_6_9")
+}
+
+func (c testCatalog) ready(context.Context) error { return c.err }
+
+func boardFixture() *image.RGBA {
+	board := image.NewRGBA(image.Rect(0, 0, 400, 260))
+	draw.Draw(board, board.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	return board
+}
+
+func ink(board *image.RGBA, rect image.Rectangle) {
+	draw.Draw(board, rect, image.NewUniform(color.Black), image.Point{}, draw.Src)
+}
+
+func TestBoardRows(t *testing.T) {
+	board := boardFixture()
+	ink(board, image.Rect(10, 25, 260, 74))
+	ink(board, image.Rect(50, 124, 350, 220))
+	rows := findRows(board)
+	if len(rows) != 2 || rows[0].Min.Y != 25 || rows[1].Min.Y != 124 {
+		t.Fatalf("unexpected rows: %v", rows)
+	}
+	board = boardFixture()
+	ink(board, image.Rect(100, 54, 177, 83))
+	ink(board, image.Rect(80, 100, 195, 107))
+	ink(board, image.Rect(114, 125, 164, 162))
+	if rows := findRows(board); len(rows) != 1 {
+		t.Fatalf("fraction split into %v", rows)
+	}
+}
+
+func TestAPI(t *testing.T) {
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []struct {
+				Content string
+				Images  [][]byte
+			}
+		}
+		err := json.NewDecoder(r.Body).Decode(&payload)
+		if err != nil || len(payload.Messages) != 1 || payload.Messages[0].Content != "Formula Recognition:" ||
+			len(payload.Messages[0].Images) != 1 {
+			t.Errorf("unexpected OCR request: %v", err)
+			w.WriteHeader(400)
+			return
+		}
+		if _, err := decodeBoard(payload.Messages[0].Images[0]); err != nil {
+			t.Errorf("invalid cropped image: %v", err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"message": map[string]string{"content": "\\begin{aligned}D&=25-24\\\\&=1\\end{aligned}"},
+		})
+	}))
+	defer ollama.Close()
+	app := apiHandler(testCatalog{}, ocrClient{http: ollama.Client(), url: ollama.URL + "/api/chat", model: "test"})
+
+	for _, path := range []string{"/api/health", "/api/tasks", "/api/tasks/next", "/api/tasks/q_1_-5_6"} {
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || strings.Contains(w.Body.String(), "discriminant") {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	for id, status := range map[string]string{"q_1_-5_6": "correct", "q_1_6_9": "incorrect"} {
+		req := httptest.NewRequest("POST", "/api/discriminant?task="+id, strings.NewReader("1"))
+		req.Header.Set("Content-Type", "text/plain; charset=UTF-8")
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "\"status\":\""+status+"\"") {
+			t.Fatalf("%s: %d %s", id, w.Code, w.Body)
+		}
+	}
+	board := boardFixture()
+	ink(board, image.Rect(20, 20, 250, 90))
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, board); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/recognize?task=q_1_-5_6", &pngData)
+	req.Header.Set("Content-Type", "image/png")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+	var result recognitionResponse
+	err := json.Unmarshal(w.Body.Bytes(), &result)
+	if w.Code != 200 || err != nil || len(result.Rows) != 2 ||
+		result.Rows[0].Status != "correct" || result.Rows[1].Status != "correct" || result.Rows[1].Line != 2 {
+		t.Fatalf("unexpected OCR reply: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPostgresCatalog(t *testing.T) {
+	dsn := os.Getenv("LECTUREMATE_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set LECTUREMATE_TEST_DATABASE_URL for a catalog seeded with database/init.sql")
+	}
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid PostgreSQL test configuration")
+	}
+	db := stdlib.OpenDB(*config)
+	defer db.Close()
+	c := postgresCatalog{db}
+	ctx := t.Context()
+	if err := c.ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM quadratic_equations").Scan(&count); err != nil || count != 8820 {
+		t.Fatalf("catalog: %d rows, %v", count, err)
+	}
+	entry, err := c.get(ctx, "t21-1")
+	if err != nil || entry.ID != "q_1_-5_6" || entry.Discriminant != 1 {
+		t.Fatalf("selected task: %#v %v", entry, err)
+	}
+	page, err := c.list(ctx, "easy", "x^2-5x+6=0", 0)
+	if err != nil || len(page.Tasks) != 1 || page.Tasks[0].ID != entry.ID {
+		t.Fatalf("search: %#v %v", page, err)
+	}
+	next, err := c.next(ctx, "hard", entry.ID)
+	if err != nil || next.ID == entry.ID || next.Difficulty != "hard" {
+		t.Fatalf("next task: %#v %v", next, err)
+	}
+}
