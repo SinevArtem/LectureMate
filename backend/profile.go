@@ -27,7 +27,7 @@ func (a *accounts) recordSolve(ctx context.Context, hash []byte, t task) (comple
 		table = "lecturemate_oge6_solves"
 	case oge8Kind:
 		table = "lecturemate_oge8_solves"
-	case oge7Kind, oge9Kind, oge10Kind:
+	case oge7Kind, oge9Kind, oge10Kind, oge11Kind, oge12Kind, oge13Kind, oge14Kind:
 		table = "lecturemate_oge_practice_solves"
 	}
 	err := a.db.QueryRowContext(ctx, `

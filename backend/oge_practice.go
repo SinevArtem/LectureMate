@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ type taskDetails struct {
 	Prompt  string      `json:"prompt"`
 	Choices []string    `json:"choices,omitempty"`
 	Figure  *taskFigure `json:"figure,omitempty"`
+	Hint    string      `json:"hint,omitempty"`
 }
 
 type taskFigure struct {
@@ -21,6 +23,17 @@ type taskFigure struct {
 	Ticks  []int       `json:"ticks,omitempty"`
 	Points []axisPoint `json:"points,omitempty"`
 	Values []string    `json:"values,omitempty"`
+	Graphs []graphPlot `json:"graphs,omitempty"`
+}
+
+type graphPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+type graphPlot struct {
+	Label  string       `json:"label"`
+	Points []graphPoint `json:"points"`
 }
 
 // Coordinates are measured in quarters of a unit.
@@ -54,6 +67,10 @@ func seedOGEPractice(ctx context.Context, tx *sql.Tx) error {
 	c.choices()
 	c.equations()
 	c.probabilities()
+	c.graphs()
+	c.formulas()
+	c.inequalities()
+	c.progressions()
 	data, err := json.Marshal(c.items)
 	if err != nil {
 		return err
@@ -63,8 +80,195 @@ func seedOGEPractice(ctx context.Context, tx *sql.Tx) error {
 		SELECT id, equation, difficulty, kind, topic, details, answer
 		FROM jsonb_to_recordset($1::jsonb) AS exercise(
 			id text, equation text, difficulty text, kind text, topic text, details jsonb, answer text)
-		ON CONFLICT (id) DO NOTHING`, data)
+		ON CONFLICT (id) DO UPDATE SET
+			equation = EXCLUDED.equation, difficulty = EXCLUDED.difficulty,
+			topic = EXCLUDED.topic, details = EXCLUDED.details, answer = EXCLUDED.answer`, data)
 	return err
+}
+
+func graphPoints(fn func(float64) float64) []graphPoint {
+	points := make([]graphPoint, 0, 33)
+	for i := -16; i <= 16; i++ {
+		x := float64(i) / 4
+		points = append(points, graphPoint{X: x, Y: fn(x)})
+	}
+	return points
+}
+
+func hyperbola(k float64) func(float64) float64 {
+	return func(x float64) float64 {
+		if x == 0 {
+			return math.Copysign(1e6, k)
+		}
+		return k / x
+	}
+}
+
+type graphDef struct {
+	key     int
+	formula string
+	fn      func(float64) float64
+}
+
+// matchingTask orders the choices and the graphs and returns the figure,
+// the choice list and the answer — the choice number for each graph in turn.
+func matchingTask(defs []graphDef, choiceShift, graphShift int) ([]graphPlot, []string, string) {
+	count := len(defs)
+	choices := make([]string, count)
+	for j := range defs {
+		choices[j] = defs[(j+choiceShift)%count].formula
+	}
+	graphs := make([]graphPlot, count)
+	answer := make([]string, count)
+	for j := range defs {
+		def := defs[(j+graphShift)%count]
+		graphs[j] = graphPlot{Label: strconv.Itoa(j + 1), Points: graphPoints(def.fn)}
+		for k := range defs {
+			if defs[(k+choiceShift)%count].key == def.key {
+				answer[j] = strconv.Itoa(k + 1)
+				break
+			}
+		}
+	}
+	return graphs, choices, strings.Join(answer, " ")
+}
+
+func (c *practiceCatalog) graphs() {
+	// The graph order is intentionally shuffled. The answer is the option
+	// number for each graph, in the order shown in the figure.
+	graphs := []graphPlot{
+		{Label: "1", Points: graphPoints(func(x float64) float64 { return 1 - x*x })},
+		{Label: "2", Points: graphPoints(func(x float64) float64 { return x + 1 })},
+		{Label: "3", Points: graphPoints(func(x float64) float64 { return 1 - x })},
+		{Label: "4", Points: graphPoints(func(x float64) float64 { return x*x - 1 })},
+	}
+	c.add(oge11Kind, "graphs", 0, "", "3 4 2 1", taskDetails{
+		Prompt:  "Установите соответствие между графиками функций и формулами. Запишите номера формул в порядке графиков, например: 1 2 3 4.",
+		Choices: []string{"y = x^{2} - 1", "y = -x + 1", "y = -x^{2} + 1", "y = x + 1"},
+		Figure:  &taskFigure{Kind: "graphs", Graphs: graphs},
+	})
+
+	promptMatch := "Установите соответствие между графиками функций и формулами. Запишите номера формул в порядке графиков, например: 1 2 3."
+	parabolas := []graphDef{
+		{0, "y = x^{2} - 2", func(x float64) float64 { return x*x - 2 }},
+		{0, "y = -x^{2} + 2", func(x float64) float64 { return 2 - x*x }},
+		{0, "y = x^{2} + 1", func(x float64) float64 { return x*x + 1 }},
+		{0, "y = -x^{2} - 1", func(x float64) float64 { return -x*x - 1 }},
+		{0, "y = x^{2} - 3", func(x float64) float64 { return x*x - 3 }},
+		{0, "y = -x^{2} + 3", func(x float64) float64 { return 3 - x*x }},
+		{0, "y = x^{2} - 1", func(x float64) float64 { return x*x - 1 }},
+		{0, "y = -x^{2} + 1", func(x float64) float64 { return 1 - x*x }},
+		{0, "y = x^{2} + 2", func(x float64) float64 { return x*x + 2 }},
+		{0, "y = -x^{2} - 2", func(x float64) float64 { return -x*x - 2 }},
+		{0, "y = x^{2} - 4", func(x float64) float64 { return x*x - 4 }},
+		{0, "y = -x^{2} + 4", func(x float64) float64 { return 4 - x*x }},
+	}
+	lines := []graphDef{
+		{1, "y = x + 1", func(x float64) float64 { return x + 1 }},
+		{1, "y = -x + 1", func(x float64) float64 { return 1 - x }},
+		{1, "y = 2x - 1", func(x float64) float64 { return 2*x - 1 }},
+		{1, "y = -2x + 1", func(x float64) float64 { return 1 - 2*x }},
+		{1, "y = x - 2", func(x float64) float64 { return x - 2 }},
+		{1, "y = -x - 1", func(x float64) float64 { return -x - 1 }},
+		{1, "y = 3x - 2", func(x float64) float64 { return 3*x - 2 }},
+		{1, "y = -3x + 2", func(x float64) float64 { return 2 - 3*x }},
+		{1, "y = x + 3", func(x float64) float64 { return x + 3 }},
+		{1, "y = -x + 3", func(x float64) float64 { return 3 - x }},
+		{1, "y = 2x - 3", func(x float64) float64 { return 2*x - 3 }},
+		{1, "y = -2x + 3", func(x float64) float64 { return 3 - 2*x }},
+	}
+	curves := []graphDef{
+		{2, `y = \frac{3}{x}`, hyperbola(3)},
+		{2, `y = -\frac{2}{x}`, hyperbola(-2)},
+		{2, `y = \frac{4}{x}`, hyperbola(4)},
+		{2, `y = -\frac{4}{x}`, hyperbola(-4)},
+		{2, `y = \frac{6}{x}`, hyperbola(6)},
+		{2, `y = -\frac{6}{x}`, hyperbola(-6)},
+		{2, `y = -\frac{3}{x}`, hyperbola(-3)},
+		{2, `y = \frac{8}{x}`, hyperbola(8)},
+		{2, `y = -\frac{8}{x}`, hyperbola(-8)},
+		{2, `y = \frac{12}{x}`, hyperbola(12)},
+		{2, `y = -\frac{12}{x}`, hyperbola(-12)},
+		{2, `y = \frac{2}{x}`, hyperbola(2)},
+	}
+	for i := range 12 {
+		defs := []graphDef{
+			parabolas[i],
+			lines[(i*5+3)%len(lines)],
+			curves[(i*7+1)%len(curves)],
+		}
+		graphs, choices, answer := matchingTask(defs, i%3, (i+1)%3)
+		c.add(oge11Kind, "graphs", i, "", answer, taskDetails{
+			Prompt:  promptMatch,
+			Choices: choices,
+			Figure:  &taskFigure{Kind: "graphs", Graphs: graphs},
+		})
+	}
+
+	type hyperbolaSet struct {
+		p, q int
+	}
+	hyperbolaFormula := func(h hyperbolaSet) string {
+		sign := ""
+		if h.p < 0 {
+			sign = "-"
+		}
+		if h.q == 1 {
+			return fmt.Sprintf(`y = %s\frac{%d}{x}`, sign, abs(h.p))
+		}
+		return fmt.Sprintf(`y = %s\frac{1}{%dx}`, sign, h.q)
+	}
+	triples := [][3]hyperbolaSet{
+		{{-2, 1}, {2, 1}, {1, 2}},
+		{{-3, 1}, {3, 1}, {1, 3}},
+		{{-4, 1}, {4, 1}, {2, 1}},
+		{{-6, 1}, {6, 1}, {3, 1}},
+		{{-8, 1}, {8, 1}, {4, 1}},
+		{{-12, 1}, {12, 1}, {6, 1}},
+		{{2, 1}, {4, 1}, {-4, 1}},
+		{{-2, 1}, {-4, 1}, {4, 1}},
+		{{3, 1}, {6, 1}, {-3, 1}},
+		{{-3, 1}, {-6, 1}, {6, 1}},
+		{{2, 1}, {-3, 1}, {6, 1}},
+		{{-2, 1}, {3, 1}, {-6, 1}},
+	}
+	for i, triple := range triples {
+		defs := make([]graphDef, 3)
+		for j, h := range triple {
+			defs[j] = graphDef{j, hyperbolaFormula(h), hyperbola(float64(h.p) / float64(h.q))}
+		}
+		graphs, choices, answer := matchingTask(defs, i%3, (i/3+1)%3)
+		c.add(oge11Kind, "graphs", i+12, "", answer, taskDetails{
+			Prompt:  promptMatch,
+			Choices: choices,
+			Figure:  &taskFigure{Kind: "graphs", Graphs: graphs},
+		})
+	}
+
+	signChoices := []string{"k < 0, b > 0", "k > 0, b > 0", "k < 0, b < 0"}
+	for i := range 12 {
+		k1, b1 := -(1 + i%3), 2+i%2
+		k2, b2 := 2+i%2, 1+i%3
+		k3, b3 := -(2 + i%2), -(1 + i%3)
+		defs := []graphDef{
+			{0, "", func(x float64) float64 { return float64(k1)*x + float64(b1) }},
+			{1, "", func(x float64) float64 { return float64(k2)*x + float64(b2) }},
+			{2, "", func(x float64) float64 { return float64(k3)*x + float64(b3) }},
+		}
+		graphs, _, answer := matchingTask(defs, 0, i%3)
+		c.add(oge11Kind, "graphs", i+24, "", answer, taskDetails{
+			Prompt:  "На рисунке изображены графики вида y = kx + b. Установите соответствие между графиками функций и знаками коэффициентов k и b. Запишите номера вариантов в порядке графиков, например: 1 2 3.",
+			Choices: signChoices,
+			Figure:  &taskFigure{Kind: "graphs", Graphs: graphs},
+		})
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func options(variant int, correct string, distractors ...string) ([]string, string) {
@@ -223,5 +427,281 @@ func (c *practiceCatalog) probabilities() {
 		successes := 44 + i
 		prompt := fmt.Sprintf("В серии из 80 наблюдений событие произошло %d раз. Оцените его вероятность по относительной частоте.", successes)
 		c.probability("theorems", i, prompt, successes, 80, nil)
+	}
+}
+
+func (c *practiceCatalog) formulas() {
+	add := func(i int, prompt, hint string, answer *big.Rat) {
+		c.add(oge12Kind, "formulas", i, "", answer.RatString(), taskDetails{Prompt: prompt, Hint: hint})
+	}
+	wells := []struct{ a, b, n int }{{6000, 4100, 5}, {4000, 2500, 7}, {8000, 3200, 6}}
+	for i, w := range wells {
+		add(i,
+			fmt.Sprintf("В фирме «Родник» стоимость (в рублях) колодца из железобетонных колец рассчитывается по формуле C = %d + %dn, где n — число колец, установленных при рытье колодца. Пользуясь этой формулой, рассчитайте стоимость колодца из %d колец.", w.a, w.b, w.n),
+			"В формулу C = a + bn подставляется число колец n, затем результат складывается с фиксированной частью a.",
+			big.NewRat(int64(w.a+w.b*w.n), 1))
+	}
+	wellBack := []struct{ a, b, n int }{{4000, 2300, 6}, {6000, 2700, 5}, {8000, 2100, 8}}
+	for j, w := range wellBack {
+		add(j+3,
+			fmt.Sprintf("Стоимость (в рублях) колодца из железобетонных колец рассчитывается по формуле C = %d + %dn, где n — число колец, установленных при рытье колодца. Стоимость колодца составила %d рублей. Сколько колец установили при рытье колодца?", w.a, w.b, w.a+w.b*w.n),
+			"Выразите неизвестное из формулы: n = (C − a) / b, и проверьте деление.",
+			big.NewRat(int64(w.n), 1))
+	}
+	volumes := []string{"0,7", "0,4", "1,1"}
+	for j, text := range volumes {
+		tenths := int(text[0]-'0')*10 + int(text[2]-'0')
+		add(j+6,
+			fmt.Sprintf("Сила Архимеда, выталкивающая на поверхность погружённое в воду тело, вычисляется по формуле F = ρgV, где ρ = 1000 кг/м³ — плотность воды, g = 9,8 м/с² — ускорение свободного падения, а V — объём тела в кубических метрах. Сила F измеряется в ньютонах. Найдите силу Архимеда, действующую на погружённое в воду тело объёмом %s куб. м. Ответ дайте в ньютонах.", text),
+			"Перемножьте три числа: плотность ρ, ускорение g и объём тела V.",
+			big.NewRat(int64(980*tenths), 1))
+	}
+	kinetic := []struct{ m, v int }{{2800, 15}, {1600, 20}, {4500, 10}}
+	for j, k := range kinetic {
+		add(j+9,
+			fmt.Sprintf("Кинетическая энергия тела массой m кг, движущегося со скоростью v м/с, вычисляется по формуле E = mv²/2 и измеряется в джоулях. Найдите кинетическую энергию автомобиля массой %d кг, движущегося со скоростью %d м/с. Ответ дайте в килоджоулях.", k.m, k.v),
+			"Подставьте массу и скорость в формулу E = mv²/2, затем переведите джоули в килоджоули.",
+			big.NewRat(int64(k.m*k.v*k.v), 2000))
+	}
+	speedBack := []struct{ m, e, v int }{{2800, 315, 15}, {1600, 320, 20}, {5000, 90, 6}}
+	for j, s := range speedBack {
+		add(j+12,
+			fmt.Sprintf("Кинетическая энергия тела массой m кг, движущегося со скоростью v м/с, вычисляется по формуле E = mv²/2 и измеряется в джоулях. Известно, что автомобиль массой %d кг обладает кинетической энергией %d тысяч джоулей. Найдите скорость этого автомобиля в метрах в секунду.", s.m, s.e),
+			"Сначала переведите энергию из килоджоулей в джоули, затем v = √(2E/m) — извлеките квадратный корень.",
+			big.NewRat(int64(s.v), 1))
+	}
+	toFahrenheit := []int{88, 111, 133}
+	for j, celsius := range toFahrenheit {
+		add(j+15,
+			fmt.Sprintf("Чтобы перевести значение температуры по шкале Цельсия (t °C) в шкалу Фаренгейта (t °F), пользуются формулой F = 1,8C + 32, где C — градусы Цельсия, F — градусы Фаренгейта. Какая температура по шкале Фаренгейта соответствует %d °C по шкале Цельсия?", celsius),
+			"Подставьте градусы Цельсия в формулу F = 1,8C + 32.",
+			big.NewRat(int64(9*celsius+160), 5))
+	}
+	toCelsius := []int{5, 14, 50}
+	for j, fahrenheit := range toCelsius {
+		add(j+18,
+			fmt.Sprintf("Чтобы перевести значение температуры по шкале Цельсия (t °C) в шкалу Фаренгейта (t °F), пользуются формулой F = 1,8C + 32, где C — градусы Цельсия, F — градусы Фаренгейта. Какая температура по шкале Цельсия соответствует %d °F по шкале Фаренгейта?", fahrenheit),
+			"Выразите градусы Цельсия: C = (F − 32) / 1,8.",
+			big.NewRat(int64(5*(fahrenheit-32)), 9))
+	}
+	sines := []struct{ s, d1, d2 int }{{21, 7, 15}, {16, 8, 10}, {20, 8, 10}}
+	for j, v := range sines {
+		add(j+21,
+			fmt.Sprintf("Площадь любого выпуклого четырёхугольника можно вычислить по формуле S = ½ d₁d₂ sin α, где d₁, d₂ — длины его диагоналей, а α — угол между ними. Вычислите sin α, если S = %d, d₁ = %d, d₂ = %d.", v.s, v.d1, v.d2),
+			"Выразите синус угла: sin α = 2S / (d₁d₂).",
+			big.NewRat(int64(2*v.s), int64(v.d1*v.d2)))
+	}
+	kerosene := []int{6, 9, 12}
+	for j, volume := range kerosene {
+		add(j+24,
+			fmt.Sprintf("Масса керосина в канистре рассчитывается по формуле m = ρV, где ρ = 0,8 кг/л — плотность керосина, а V — объём керосина в литрах. Найдите массу керосина в канистре объёмом %d л. Ответ дайте в килограммах.", volume),
+			"Перемножьте плотность и объём: m = ρV.",
+			big.NewRat(int64(4*volume), 5))
+	}
+	currents := []int{3, 7, 12}
+	for j, current := range currents {
+		add(j+27,
+			fmt.Sprintf("Электрическая мощность постоянного тока вычисляется по формуле P = UI, где U — напряжение в вольтах, I — сила тока в амперах. Найдите мощность электроплиты, если напряжение в сети 220 В, а сила тока %d А. Ответ дайте в ваттах.", current),
+			"Перемножьте напряжение и силу тока: P = UI.",
+			big.NewRat(int64(220*current), 1))
+	}
+}
+
+func rightRay(bound int, closed bool) string {
+	bracket := "("
+	if closed {
+		bracket = "["
+	}
+	return fmt.Sprintf("%s%d; +\\infty)", bracket, bound)
+}
+
+func leftRay(bound int, closed bool) string {
+	bracket := ")"
+	if closed {
+		bracket = "]"
+	}
+	return fmt.Sprintf("(-\\infty; %d%s", bound, bracket)
+}
+
+func midSegment(a, b int, aClosed, bClosed bool) string {
+	left, right := "(", ")"
+	if aClosed {
+		left = "["
+	}
+	if bClosed {
+		right = "]"
+	}
+	return fmt.Sprintf("%s%d; %d%s", left, a, b, right)
+}
+
+func signedTerm(coef int, suffix string) string {
+	if coef == 0 {
+		return ""
+	}
+	sign := " + "
+	if coef < 0 {
+		sign = " − "
+	}
+	if suffix == "x" && abs(coef) == 1 {
+		return sign + "x"
+	}
+	return fmt.Sprintf("%s%d%s", sign, abs(coef), suffix)
+}
+
+func (c *practiceCatalog) inequalities() {
+	signs := []string{"<", ">", "≥", "≤"}
+	for i := range 12 {
+		b := 3 + i%3
+		e := 1 + i%2
+		p := (i*5)%9 - 4
+		a := 5 + i%4
+		shift := 1 + i%4
+		d := a + b*shift + p*(e-b)
+		w := p + [4]int{1, -1, 2, -2}[i%4]
+		right := signs[i%4] == "<" || signs[i%4] == "≥"
+		closed := signs[i%4] == "≥" || signs[i%4] == "≤"
+		correct, opposite := leftRay(p, closed), rightRay(p, closed)
+		toggle, wrongBound := leftRay(p, !closed), leftRay(w, closed)
+		if right {
+			correct, opposite = rightRay(p, closed), leftRay(p, closed)
+			toggle, wrongBound = rightRay(p, !closed), rightRay(w, closed)
+		}
+		choices, answer := options(i, correct, opposite, toggle, wrongBound)
+		rightX := "x"
+		if e != 1 {
+			rightX = fmt.Sprintf("%dx", e)
+		}
+		expression := fmt.Sprintf("%d-%d(x-%d)-(%d-%s)=0", a, b, shift, d, rightX)
+		c.add(oge13Kind, "systems", i, expression, answer, taskDetails{
+			Prompt: fmt.Sprintf("Решите неравенство %d − %d(x − %d) %s %d − %s. В ответе укажите номер правильного варианта.", a, b, shift, signs[i%4], d, rightX),
+			Choices: choices,
+			Hint: "Проверьте перенос слагаемых и знак неравенства: при делении обеих частей на отрицательное число знак меняется на противоположный.",
+		})
+	}
+
+	pairs := [][2]int{{-3, 1}, {-2, 2}, {-4, 1}, {-1, 3}, {-3, 2}, {-2, 4}, {-4, 2}, {-1, 2}, {-3, 3}, {-2, 3}, {-4, 3}, {-5, 2}}
+	for i, pair := range pairs {
+		r1, r2 := pair[0], pair[1]
+		middle, constant := -(r1 + r2), r1*r2
+		expression := "x^{2}"
+		if middle != 0 {
+			expression += fmt.Sprintf("%+dx", middle)
+		}
+		if constant != 0 {
+			expression += fmt.Sprintf("%+d", constant)
+		}
+		sign := signs[i%4]
+		plain := "x²" + signedTerm(middle, "x") + signedTerm(constant, "")
+		variants := [4]string{
+			unionChoice(r1, r2, true, true),
+			unionChoice(r1, r2, false, false),
+			midSegment(r1, r2, true, true),
+			midSegment(r1, r2, false, false),
+		}
+		distractors := make([]string, 0, 3)
+		for j, variant := range variants {
+			if j != i%4 {
+				distractors = append(distractors, variant)
+			}
+		}
+		strictness := "нестрогий — концы промежутков входят в ответ"
+		if sign == ">" || sign == "<" {
+			strictness = "строгий — концы промежутков выколоты, в ответ не входят"
+		}
+		choices, answer := options(i, variants[i%4], distractors[0], distractors[1], distractors[2])
+		c.add(oge13Kind, "systems", i+12, expression+"=0", answer, taskDetails{
+			Prompt:  fmt.Sprintf("Решите неравенство %s %s 0. В ответе укажите номер правильного варианта.", plain, sign),
+			Choices: choices,
+			Hint: fmt.Sprintf("Найдите корни трёхчлена и расставьте знаки методом интервалов. Знак %s: %s.", sign, strictness),
+		})
+	}
+
+	for i := range 12 {
+		a := 1 + (i*3)%6
+		b := a + 2 + i%4
+		leftSign, rightSign := "≥", "≤"
+		switch i % 4 {
+		case 1:
+			leftSign, rightSign = ">", "<"
+		case 2:
+			leftSign, rightSign = "≥", "<"
+		case 3:
+			leftSign, rightSign = ">", "≤"
+		}
+		variants := [4]string{
+			midSegment(a, b, true, true),
+			midSegment(a, b, false, false),
+			midSegment(a, b, true, false),
+			midSegment(a, b, false, true),
+		}
+		distractors := make([]string, 0, 3)
+		for j, variant := range variants {
+			if j != i%4 {
+				distractors = append(distractors, variant)
+			}
+		}
+		choices, answer := options(i, variants[i%4], distractors[0], distractors[1], distractors[2])
+		expression := fmt.Sprintf("x%s%d;x%s%d", leftSign, a, rightSign, b)
+		c.add(oge13Kind, "systems", i+24, expression, answer, taskDetails{
+			Prompt:  fmt.Sprintf("Решите систему неравенств x − %d %s 0 и %d − x %s 0. В ответе укажите номер правильного варианта.", a, leftSign, b, rightSign),
+			Choices: choices,
+			Hint: "Проверьте решение каждого неравенства по отдельности и пересечение полученных промежутков.",
+		})
+	}
+}
+
+func unionChoice(r1, r2 int, closedLo, closedHi bool) string {
+	return leftRay(r1, closedLo) + " \\cup " + rightRay(r2, closedHi)
+}
+
+func (c *practiceCatalog) progressions() {
+	rooms := []string{"амфитеатре", "кинозале", "концертном зале", "театре", "зале", "лектории"}
+	terms := []struct{ n, a, d, k int }{{10, 25, 3, 8}, {14, 20, 3, 10}, {12, 15, 4, 7}, {9, 30, 2, 5}, {15, 18, 2, 9}, {11, 22, 3, 6}}
+	for i, t := range terms {
+		c.add(oge14Kind, "progressions", i, "", strconv.Itoa(t.a+(t.k-1)*t.d), taskDetails{
+			Prompt: fmt.Sprintf("В %s %d рядов. В первом ряду %d мест, а в каждом следующем на %d мест больше, чем в предыдущем. Сколько мест в %d-м ряду?", rooms[i], t.n, t.a, t.d, t.k),
+			Hint: "Места в рядах образуют арифметическую прогрессию. Проверьте первый член и разность: aₖ = a₁ + (k − 1)d.",
+		})
+	}
+	sums := []struct{ n, a, d int }{{13, 17, 2}, {10, 14, 3}, {12, 20, 2}, {15, 16, 2}, {20, 12, 3}, {9, 24, 4}}
+	for j, t := range sums {
+		total := t.n * (2*t.a + (t.n-1)*t.d) / 2
+		c.add(oge14Kind, "progressions", j+6, "", strconv.Itoa(total), taskDetails{
+			Prompt: fmt.Sprintf("В %s %d рядов. В первом ряду %d мест, а в каждом следующем на %d мест больше, чем в предыдущем. Сколько всего мест в %s?", rooms[j], t.n, t.a, t.d, rooms[j]),
+			Hint: "Места в рядах образуют арифметическую прогрессию. Проверьте сумму: Sₙ = (2a₁ + d(n − 1)) · n / 2.",
+		})
+	}
+	decay := []struct{ halfLife, m0, steps int }{{7, 640, 6}, {5, 320, 4}, {6, 160, 5}, {8, 1280, 3}, {9, 640, 4}, {10, 2560, 2}}
+	for j, t := range decay {
+		c.add(oge14Kind, "progressions", j+12, "", strconv.Itoa(t.m0>>(t.steps)), taskDetails{
+			Prompt: fmt.Sprintf("В ходе распада радиоактивного изотопа его масса уменьшается вдвое каждые %d минут. В начальный момент масса изотопа составляла %d мг. Найдите массу изотопа через %d минут. Ответ дайте в миллиграммах.", t.halfLife, t.m0, t.halfLife*t.steps),
+			Hint: "Масса изотопа образует геометрическую прогрессию с q = ½. Проверьте число периодов полураспада и степень: bₖ = b₁ · (½)^(k−1).",
+		})
+	}
+	growth := []struct{ factor, m0, minutes int }{{3, 13, 90}, {2, 7, 120}, {4, 5, 60}, {3, 4, 120}, {2, 15, 90}, {5, 3, 60}}
+	for j, t := range growth {
+		answer := t.m0
+		for step := 0; step < t.minutes/30; step++ {
+			answer *= t.factor
+		}
+		c.add(oge14Kind, "progressions", j+18, "", strconv.Itoa(answer), taskDetails{
+			Prompt: fmt.Sprintf("В ходе биологического эксперимента в чашку Петри с питательной средой поместили колонию микроорганизмов массой %d мг. За каждые 30 минут масса колонии увеличивается в %d раза. Найдите массу колонии микроорганизмов через %d минут после начала эксперимента. Ответ дайте в миллиграммах.", t.m0, t.factor, t.minutes),
+			Hint: "Масса колонии образует геометрическую прогрессию. Проверьте, сколько раз по 30 минут прошло, и степень q: bₖ = b₁ · q^(k−1).",
+		})
+	}
+	betaDecay := []struct{ halfLife, m0, steps int }{{8, 160, 4}, {7, 320, 5}, {6, 640, 6}, {10, 1280, 5}}
+	for j, t := range betaDecay {
+		remaining := t.m0 >> t.steps
+		c.add(oge14Kind, "progressions", j+24, "", strconv.Itoa(t.m0-remaining), taskDetails{
+			Prompt: fmt.Sprintf("В ходе бета-распада радиоактивного изотопа А каждые %d минут половина его атомов без потери массы преобразуется в атомы стабильного изотопа Б. В начальный момент масса изотопа А составляла %d мг. Найдите массу образовавшегося изотопа Б через %d минут. Ответ дайте в миллиграммах.", t.halfLife, t.m0, t.halfLife*t.steps),
+			Hint: "Масса изотопа Б равна начальной массе минус остаток изотопа А.",
+		})
+	}
+	deposits := []int{20000, 50000}
+	for j, deposit := range deposits {
+		c.add(oge14Kind, "progressions", j+28, "", strconv.Itoa(deposit*121/100), taskDetails{
+			Prompt: fmt.Sprintf("Вклад в размере %d рублей положили в банк под 10%% годовых. Какая сумма окажется на счёте через 2 года? Ответ дайте в рублях.", deposit),
+			Hint: "Сумма вклада образует геометрическую прогрессию с q = 1,1: через 2 года ищется b₃ = b₁ · q².",
+		})
 	}
 }

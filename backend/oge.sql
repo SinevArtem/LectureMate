@@ -90,12 +90,14 @@ CREATE TABLE IF NOT EXISTS lecturemate_oge_practice (
     id text PRIMARY KEY,
     equation text NOT NULL,
     difficulty text NOT NULL CHECK (difficulty IN ('easy', 'medium', 'hard')),
-    kind text NOT NULL CHECK (kind IN ('oge7', 'oge9', 'oge10')),
+    kind text NOT NULL CHECK (kind IN ('oge7', 'oge9', 'oge10', 'oge11', 'oge12', 'oge13', 'oge14')),
     topic text NOT NULL,
     details jsonb NOT NULL,
     answer text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lecturemate_oge_practice_kind_topic ON lecturemate_oge_practice (kind, topic);
+ALTER TABLE lecturemate_oge_practice DROP CONSTRAINT IF EXISTS lecturemate_oge_practice_kind_check;
+ALTER TABLE lecturemate_oge_practice ADD CONSTRAINT lecturemate_oge_practice_kind_check CHECK (kind IN ('oge7', 'oge9', 'oge10', 'oge11', 'oge12', 'oge13', 'oge14'));
 CREATE TABLE IF NOT EXISTS lecturemate_oge_practice_solves (
     account_id bigint NOT NULL REFERENCES lecturemate_accounts(id) ON DELETE CASCADE,
     task_id text NOT NULL REFERENCES lecturemate_oge_practice(id),

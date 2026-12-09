@@ -12,6 +12,9 @@ type arithmeticReview struct {
 	trailing bool
 	answer   bool
 	mistake  bool
+	// Guide is an error hint about the task itself, appended to the message
+	// when the final answer does not match, e.g. how to check the formula used.
+	Guide string
 }
 
 type arithmeticValue struct {
@@ -144,6 +147,9 @@ func (s *arithmeticReview) checkLine(latex string, intermediate bool) resultRow 
 	case intermediate:
 		return feedback(latex, "unchecked", "Запись вычислена. Отдельно укажите вероятность события из условия.")
 	case number && (labelled || (!continuing && (len(parts) == 1 || leading))):
+		if s.Guide != "" {
+			return feedback(latex, "incorrect", "Ответ не совпадает с верным значением. "+s.Guide)
+		}
 		return feedback(latex, "incorrect", "Ответ не совпадает со значением выражения из условия. Проверьте вычисления.")
 	case labelled:
 		return feedback(latex, "unchecked", "Запишите целое число или десятичную дробь после слова «Ответ».")

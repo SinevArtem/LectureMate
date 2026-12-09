@@ -46,6 +46,10 @@ const (
 	oge8Kind      = "oge8"
 	oge9Kind      = "oge9"
 	oge10Kind     = "oge10"
+	oge11Kind     = "oge11"
+	oge12Kind     = "oge12"
+	oge13Kind     = "oge13"
+	oge14Kind     = "oge14"
 )
 
 var topicsByKind = map[string][]string{
@@ -55,6 +59,10 @@ var topicsByKind = map[string][]string{
 	oge8Kind:      {"powers-roots"},
 	oge9Kind:      {"linear", "quadratic"},
 	oge10Kind:     {"diagrams", "probability", "theorems"},
+	oge11Kind:     {"graphs"},
+	oge12Kind:     {"formulas"},
+	oge13Kind:     {"systems"},
+	oge14Kind:     {"progressions"},
 }
 
 func (t task) isOGE() bool {
@@ -75,7 +83,7 @@ type taskFilter struct {
 }
 
 var taskID = regexp.MustCompile("^q_-?[0-9]{1,2}_-?[0-9]{1,2}_-?[0-9]{1,2}$")
-var ogeTaskID = regexp.MustCompile("^oge(?:[6-9]|10)_[0-9]{2,3}$")
+var ogeTaskID = regexp.MustCompile("^oge(?:[6-9]|1[0-4])_[0-9]{2,3}$")
 var oldTaskIDs = map[string]string{
 	"t21-1": "q_1_-5_6",
 	"t21-2": "q_2_-7_3",

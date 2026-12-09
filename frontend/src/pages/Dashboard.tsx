@@ -23,7 +23,7 @@ const quickActions = [
     to: '/library',
     icon: Library,
     title: 'Библиотека задач',
-    desc: 'Задания 6–10 ОГЭ и квадратные уравнения',
+    desc: 'Задания 6–14 ОГЭ и квадратные уравнения',
   },
   {
     to: '/solve',

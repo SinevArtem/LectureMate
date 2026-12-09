@@ -33,6 +33,50 @@ export function ExerciseFigure({ figure }: { figure: TaskFigure }) {
     )
   }
 
+  if (figure.kind === 'graphs') {
+    const panelWidth = 118
+    const panelHeight = 126
+    const unit = 11
+    const width = figure.graphs.length * panelWidth
+    const panel = (graph: (typeof figure.graphs)[number], index: number) => {
+      const left = index * panelWidth
+      const mapX = (value: number) => left + 15 + (value + 4) * unit
+      const mapY = (value: number) => 110 - (value + 4) * unit
+      let path = ''
+      let visible = false
+      for (const point of graph.points) {
+        const inside = point.x >= -4 && point.x <= 4 && point.y >= -4 && point.y <= 4
+        if (!inside) {
+          visible = false
+          continue
+        }
+        path += visible ? ` L${mapX(point.x).toFixed(1)} ${mapY(point.y).toFixed(1)}` : `M${mapX(point.x).toFixed(1)} ${mapY(point.y).toFixed(1)}`
+        visible = true
+      }
+      return (
+        <g key={graph.label}>
+          <rect x={left + 1} y={1} width={panelWidth - 2} height={panelHeight - 2} rx="7" fill="none" stroke="currentColor" opacity=".2" />
+          {[-3, -2, -1, 1, 2, 3].map((tick) => (
+            <g key={tick} stroke="currentColor" opacity=".09">
+              <path d={`M${mapX(tick)} 22 V110`} />
+              <path d={`M${left + 15} ${mapY(tick)} H${left + 103}`} />
+            </g>
+          ))}
+          <path d={`M${left + 15} ${mapY(0)} H${left + 103} M${mapX(0)} 22 V110`} stroke="currentColor" opacity=".35" />
+          <path d={path} fill="none" className="stroke-accent" strokeWidth="2" />
+          <text x={left + panelWidth / 2} y={15} textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="600">{graph.label}</text>
+        </g>
+      )
+    }
+    const countWord = ['', '', 'два', 'три', 'четыре'][figure.graphs.length] ?? String(figure.graphs.length)
+    return (
+      <svg viewBox={`0 0 ${width} ${panelHeight}`} style={{ maxWidth: width }} className={svgClass} role="img"
+        aria-label={`${countWord} графика функций с номерами от 1 до ${figure.graphs.length}.`}>
+        {figure.graphs.map(panel)}
+      </svg>
+    )
+  }
+
   if (figure.kind === 'venn') {
     const [a, overlap, b, other] = figure.values
     return (

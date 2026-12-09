@@ -5,11 +5,12 @@ import { ExerciseFigure } from './ExerciseFigure'
 
 export function TaskStatement({ task }: { task: Task }) {
   const { details } = task
+  const showEquation = task.equation && task.kind !== 'oge13'
   return (
     <div className="min-w-0 space-y-2 text-sm leading-relaxed sm:text-base">
       <p className="overflow-x-auto py-1">
         {details?.prompt ?? (task.kind === 'quadratic' ? 'Решите уравнение' : 'Вычислите')}
-        {task.equation && <> <TaskExpression task={task} /></>}
+        {showEquation && <> <TaskExpression task={task} /></>}
       </p>
       {details?.figure && <ExerciseFigure figure={details.figure} />}
       {details?.choices && (

@@ -5,12 +5,16 @@ import { TaskListItem } from '../components/library/TaskListItem'
 import { difficultyLabel, difficultyOrder, fetchTaskPage, ogeTopicLabel, taskKindLabel, topicsByKind, type OgeTopic, type Task, type TaskKind } from '../data/tasks'
 
 const pageSize = 24
-const sections = ['quadratic', 'oge6', 'oge7', 'oge8', 'oge9', 'oge10'] as const
+const sections = ['quadratic', 'oge6', 'oge7', 'oge8', 'oge9', 'oge10', 'oge11', 'oge12', 'oge13', 'oge14'] as const
 const sectionDescription: Partial<Record<TaskKind, string>> = {
   oge7: 'Числовые неравенства и координатная прямая',
   oge8: 'Числа, вычисления и алгебраические выражения · Степени и корни',
   oge9: 'Линейные и квадратные уравнения',
   oge10: 'Статистика и вероятности',
+  oge11: 'Графики функций и соответствие формулам',
+  oge12: 'Расчёты по формулам из практики',
+  oge13: 'Неравенства и системы неравенств',
+  oge14: 'Арифметическая и геометрическая прогрессии',
 }
 
 export function LibraryPage() {

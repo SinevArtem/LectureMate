@@ -17,6 +17,13 @@ function boardInstructions(task: Task) {
   if (task.kind === 'quadratic') return 'Решайте уравнение на доске, записывая действия по строкам. Здесь появятся замечания к шагам.'
   if (task.kind === 'oge7') return 'Запишите сравнения по строкам. В конце укажите номер выбранного варианта.'
   if (task.kind === 'oge9' && task.topic === 'quadratic') return 'Запишите преобразования и корни на доске. Итог для бланка запишите отдельной строкой.'
+  if (task.kind === 'oge11') {
+    const count = task.details?.figure?.kind === 'graphs' ? task.details.figure.graphs.length : 4
+    const countWord = count === 3 ? 'три' : 'четыре'
+    const example = count === 3 ? '1 2 3' : '1 2 3 4'
+    return `Сопоставьте графики с вариантами. На доске запишите ${countWord} номера вариантов в порядке графиков, например: ${example}.`
+  }
+  if (task.kind === 'oge13') return 'Решите неравенство. В конце укажите номер выбранного варианта ответа.'
   return 'Записывайте вычисления по строкам. Для бланка запишите итог целым числом или десятичной дробью через запятую.'
 }
 

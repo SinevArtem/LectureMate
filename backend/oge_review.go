@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -34,6 +36,20 @@ func reviewForTask(t task) (boardReview, error) {
 			return nil, errFormula
 		}
 		return &probabilityReview{arithmeticReview: arithmeticReview{expected: answer}}, nil
+	case oge11Kind:
+		return &matchingReview{expected: t.Answer}, nil
+	case oge12Kind, oge14Kind:
+		answer, ok := new(big.Rat).SetString(t.Answer)
+		if !ok {
+			return nil, errFormula
+		}
+		guide := ""
+		if t.Details != nil {
+			guide = t.Details.Hint
+		}
+		return &valueReview{arithmeticReview: arithmeticReview{expected: answer, Guide: guide}}, nil
+	case oge13Kind:
+		return &choiceReview{task: t}, nil
 	case oge6Kind, oge8Kind:
 		answer, err := exactArithmetic(t.Equation)
 		if err != nil {
@@ -46,6 +62,81 @@ func reviewForTask(t task) (boardReview, error) {
 	default:
 		return &solutionReview{task: t}, nil
 	}
+}
+
+// valueReview checks computed values for formula and progression tasks. It
+// accepts a line that assigns the result to a single variable, e.g. "v = 15"
+// or "a₈ = 25 + 21 = 46", and appends a task-specific hint when the final
+// answer does not match.
+type valueReview struct {
+	arithmeticReview
+}
+
+var variableAssignment = regexp.MustCompile(`^[A-Za-zА-Яа-я][₀-₉0-9]{0,2}$`)
+
+func (s *valueReview) check(latex string) resultRow {
+	line, labelled := splitAnswer(latex)
+	if !labelled {
+		if left, right, ok := strings.Cut(strings.TrimSpace(line), "="); ok && variableAssignment.MatchString(strings.TrimSpace(left)) {
+			row := s.arithmeticReview.check("Ответ: " + strings.TrimSpace(right))
+			row.Latex = latex
+			return row
+		}
+	}
+	return s.arithmeticReview.check(latex)
+}
+
+type matchingReview struct {
+	expected string
+	complete bool
+}
+
+func (s *matchingReview) breakChain() {}
+
+func (s *matchingReview) solved() bool { return s.complete }
+
+func (s *matchingReview) check(latex string) resultRow {
+	line, _ := splitAnswer(latex)
+	line = strings.TrimSpace(strings.TrimSuffix(line, "."))
+	line = strings.NewReplacer("–", " ", "—", " ", "-", " ", ",", " ", ";", " ", "→", " ", "\\,", " ", "\\;", " ", "\\quad", " ", "\\qquad", " ").Replace(line)
+	fields := strings.Fields(line)
+	expected := strings.Fields(s.expected)
+	count := len(expected)
+	if len(fields) != count {
+		return feedback(latex, "unchecked", fmt.Sprintf("Запишите %s номера вариантов в порядке графиков, например: %s.", numberWord(count), exampleSequence(count)))
+	}
+	for _, field := range fields {
+		if value, err := strconv.Atoi(field); err != nil || value < 1 || value > count {
+			return feedback(latex, "unchecked", fmt.Sprintf("Каждое соответствие должно быть номером варианта от 1 до %d.", count))
+		}
+	}
+	answer := strings.Join(fields, " ")
+	if answer == s.expected {
+		s.complete = true
+		return feedback(latex, "correct", "Все соответствия установлены верно.")
+	}
+	correct := 0
+	wrong := make([]string, 0, len(fields))
+	for i := range fields {
+		if fields[i] == expected[i] {
+			correct++
+		} else {
+			wrong = append(wrong, strconv.Itoa(i+1))
+		}
+	}
+	return feedback(latex, "incorrect", fmt.Sprintf("Верно установлено %d из %d соответствий. Проверьте графики %s и номера вариантов.", correct, count, strings.Join(wrong, ", ")))
+}
+
+func numberWord(n int) string {
+	return [5]string{"", "один", "два", "три", "четыре"}[n]
+}
+
+func exampleSequence(n int) string {
+	fields := make([]string, n)
+	for i := range fields {
+		fields[i] = strconv.Itoa(i + 1)
+	}
+	return strings.Join(fields, " ")
 }
 
 func equationDifference(line string) (*polynomial, error) {
@@ -95,6 +186,9 @@ func (s *choiceReview) check(latex string) resultRow {
 		s.answer = line == s.task.Answer
 		if s.answer {
 			return feedback(latex, "correct", "Вариант выбран верно. В бланк запишите "+line+".")
+		}
+		if s.task.Details != nil && s.task.Details.Hint != "" {
+			return feedback(latex, "incorrect", "Этот вариант не подходит. "+s.task.Details.Hint)
 		}
 		return feedback(latex, "incorrect", "Этот вариант не подходит. Проверьте числа и знаки неравенства.")
 	}
