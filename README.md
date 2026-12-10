@@ -1,31 +1,41 @@
 # LectureMate
 
-## Развёртывание на сервере
+Тренажёр по математике для подготовки к ОГЭ: каталог задач, интерактивная доска tldraw и ИИ-помощник, который распознаёт рукописное решение через локальную модель и проверяет шаги. Стек: React + Go API + PostgreSQL + Ollama (`glm-ocr:bf16`).
 
-Скопируйте проект на Linux-сервер с Docker Engine и Docker Compose. Compose запускает веб-интерфейс, Go API, PostgreSQL и Ollama. Браузер обращается к одному адресу. База, обработка снимка и проверка решений работают на сервере.
+## Запуск и остановка
 
-Создайте файл `.env` в корне проекта. Задайте случайный пароль PostgreSQL и укажите действующий ключ tldraw для публичного домена. Ключ tldraw встраивается во frontend при сборке. Для некоммерческого учебного проекта можно подать заявку на hobby-лицензию. [Лицензии tldraw](https://tldraw.dev/community/license)
+Нужны Docker с Compose и файл `.env` в корне проекта:
 
 ```dotenv
-POSTGRES_PASSWORD=замените-на-сгенерированный-пароль
-VITE_TLDRAW_LICENSE_KEY=ваш-ключ-tldraw
+POSTGRES_PASSWORD=случайный-пароль-postgresql
+VITE_TLDRAW_LICENSE_KEY=ключ-tldraw
 ```
 
-На сервере с NVIDIA установите драйвер и настройте NVIDIA Container Toolkit, затем запустите Compose с GPU-конфигурацией. [Инструкция Ollama](https://docs.ollama.com/docker)
+Ключ tldraw обязателен для работы доски на публичном HTTPS-домене (встраивается во frontend при сборке). Для некоммерческого учебного проекта доступна бесплатная [hobby-лицензия tldraw](https://tldraw.dev/community/license).
+
+**Запуск** (сайт на `http://localhost:8080` и доступ с телефона в той же Wi-Fi сети):
 
 ```sh
-docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+LECTUREMATE_BIND=0.0.0.0 LECTUREMATE_SECURE_COOKIES=0 docker compose up -d --build
 ```
 
-На сервере без GPU применяется базовая конфигурация. Распознавание на CPU обычно занимает больше времени.
+При первом запуске сервис `ollama-model` загрузит модель `glm-ocr:bf16` (~2,7 ГБ) в Docker-том `ollama-models`, а PostgreSQL создаст каталог задач в томе `postgres-data`. Проверка готовности: `curl http://localhost:8080/api/health` → `{"backend":"go","catalog":"ready"}`.
+
+**Остановка:**
 
 ```sh
-docker compose up -d --build
+docker compose down
 ```
 
-При первом запуске PostgreSQL создаёт каталог, а сервис `ollama-model` загружает `glm-ocr:bf16`. Каталог и модель сохраняются в Docker-томах `postgres-data` и `ollama-models`. Ход загрузки модели виден в `docker compose logs -f ollama-model`. Проверить состояние стека можно командой `docker compose ps -a`. Запрос `GET /api/health` возвращает `{"backend":"go","catalog":"ready"}`, когда Go API доступен и в PostgreSQL есть задачи.
+Аккаунты и прогресс при этом сохраняются. Не используйте `docker compose down -v` — эта команда удаляет базу данных.
 
-Веб-интерфейс по умолчанию слушает `127.0.0.1:8080` на сервере. Настройте на серверном HTTPS-прокси переадресацию домена на этот адрес и таймаут ответа не меньше 190 секунд. PostgreSQL, backend и Ollama доступны внутри сети Compose. Для работы пользователей достаточно браузера.
+**Постоянная ссылка для друзей через интернет** (Tailscale Funnel, адрес не меняется при перезапусках):
+
+```sh
+bash deploy/tailscale-funnel.sh
+```
+
+Подробная шпаргалка по запуску, остановке и настройке Tailscale — в [deploy/README.md](deploy/README.md). Для ускорения распознавания на сервере с NVIDIA есть `compose.gpu.yaml` (`docker compose -f compose.yaml -f compose.gpu.yaml up -d`).
 
 ## Каталог и проверка
 
@@ -59,9 +69,9 @@ docker compose up -d --build
 
 ## Проверки и разработка
 
-Для backend нужен Go 1.24 или новее. Тесты API, разбора формул и разделения изображений запускаются командой ниже.
+Для backend нужен Go 1.24 или новее. Тесты API, разбора формул, проверки решений и разделения изображений запускаются командой ниже.
 
-```powershell
+```sh
 cd backend
 go test ./...
 ```
@@ -70,17 +80,15 @@ go test ./...
 
 Для разработки без Compose заполните пустую базу по `database/init.sql`. Запустите Go API с `DATABASE_URL` или параметрами PostgreSQL `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`. Если Ollama работает на другом адресе, задайте `OLLAMA_URL`.
 
-```powershell
+```sh
 cd backend
 go run .
 ```
 
-Go API слушает `127.0.0.1:8787`. Если порт занят старым экземпляром LectureMate, остановите его перед запуском. Из корня проекта запустите Vite в другом терминале.
+Go API слушает `127.0.0.1:8787`. Если порт занят старым экземпляром LectureMate, остановите его перед запуском. В другом терминале запустите frontend (см. [frontend/README.md](frontend/README.md)):
 
-```powershell
+```sh
 cd frontend
-npm.cmd ci
-npm.cmd run dev
+npm ci
+npm run dev
 ```
-
-Если Docker Desktop на Windows сообщает, что WSL устарела, обновите её командой `wsl --update` перед локальным запуском контейнеров. На целевом Linux-сервере используется Docker Engine. [Документация WSL](https://learn.microsoft.com/windows/wsl/basic-commands#update-wsl)
