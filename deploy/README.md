@@ -26,6 +26,13 @@ docker compose up -d
 docker compose ps
 curl http://localhost:8080/api/health   # {"backend":"go","catalog":"ready"}
 docker compose logs -f backend          # логи API, выход — Ctrl+C
+bash deploy/status.sh                   # наглядная загрузка CPU, памяти, диска и контейнеров
+```
+
+Живой мониторинг нагрузки с обновлением каждые 2 секунды (выход — Ctrl+C):
+
+```sh
+watch -n 2 bash deploy/status.sh
 ```
 
 Пересборка после изменений кода или ключа tldraw:
