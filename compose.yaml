@@ -67,8 +67,16 @@ services:
     image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
     environment:
       OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["ollama", "pull"]
-    command: ["${OCR_MODEL:-glm-ocr:bf16}"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        MODEL="${OCR_MODEL:-glm-ocr:bf16}"
+        if ollama list | tail -n +2 | cut -d' ' -f1 | grep -Fxq "$$MODEL"; then
+          echo "Model $$MODEL is already present locally; skipping pull."
+          exit 0
+        fi
+        echo "Model $$MODEL not found locally; pulling from registry…"
+        ollama pull "$$MODEL"
     depends_on:
       ollama:
         condition: service_healthy
