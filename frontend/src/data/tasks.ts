@@ -28,6 +28,7 @@ export const ogeTopicLabel = {
   probability: 'Классические вероятности',
   theorems: 'Статистика и теоремы о вероятностях',
   graphs: 'Графики функций',
+  transforms: 'Растяжения и сдвиги',
   formulas: 'Расчёты по формулам',
   systems: 'Неравенства, системы неравенств',
   progressions: 'Задачи на прогрессии',
@@ -41,7 +42,7 @@ export const topicsByKind: Record<TaskKind, OgeTopic[]> = {
   oge8: ['powers-roots'],
   oge9: ['linear', 'quadratic'],
   oge10: ['diagrams', 'probability', 'theorems'],
-  oge11: ['graphs'],
+  oge11: ['graphs', 'transforms'],
   oge12: ['formulas'],
   oge13: ['systems'],
   oge14: ['progressions'],
@@ -96,4 +97,24 @@ export async function fetchNextTask(current: Task, difficulty?: Difficulty, sign
 export function fetchTaskPage(kind: TaskKind, topic: OgeTopic | '', difficulty: string, query: string, offset: number, signal: AbortSignal) {
   const params = new URLSearchParams({ kind, topic, difficulty, q: query.trim(), offset: String(offset) })
   return get<{ tasks: Task[]; hasMore: boolean }>('/api/tasks?' + params, signal)
+}
+
+export type AnswerResult = {
+  correct: boolean
+  message?: string
+  hint?: string
+  completion?: { saved: boolean; points: number }
+}
+
+export async function submitAnswer(taskId: string, value: string) {
+  const response = await fetch('/api/answer?' + new URLSearchParams({ task: taskId }), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value }),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data) {
+    throw new Error(data?.error ?? 'Не удалось проверить ответ. Попробуйте позже.')
+  }
+  return data as AnswerResult
 }

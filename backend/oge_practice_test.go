@@ -17,8 +17,11 @@ func TestGeneratedOGECatalog(t *testing.T) {
 	catalog.formulas()
 	catalog.inequalities()
 	catalog.progressions()
-	if catalog.count[oge7Kind] != 168 || catalog.count[oge9Kind] != 216 || catalog.count[oge10Kind] != 336 ||
-		catalog.count[oge11Kind] != 37 || catalog.count[oge12Kind] != 30 ||
+	catalog.choiceExtras()
+	catalog.probabilityExtras()
+	catalog.transforms()
+	if catalog.count[oge7Kind] != 288 || catalog.count[oge9Kind] != 216 || catalog.count[oge10Kind] != 426 ||
+		catalog.count[oge11Kind] != 64 || catalog.count[oge12Kind] != 30 ||
 		catalog.count[oge13Kind] != 36 || catalog.count[oge14Kind] != 30 {
 		t.Fatal(catalog.count)
 	}
@@ -44,23 +47,22 @@ func TestGeneratedOGECatalog(t *testing.T) {
 			for i, option := range item.Details.Choices {
 				switch item.Topic {
 				case "inequalities":
+					if strings.HasPrefix(item.Equation, "x") {
+						verifySolutionChoice(t, item, i, option, correct)
+						continue
+					}
+					if len(item.Details.Figure.Points) == 2 {
+						verifyStatementChoice(t, item, i, option, correct)
+						continue
+					}
 					row := intervalComparison(option, comparisonSigns.Replace(compactMath(option)), item.Details.Figure.Points[0].At)
 					if (row.Status == "correct") != (i == correct-1) {
 						t.Fatalf("%s: wrong inequality answer for %s: %s", item.ID, option, row.Status)
 					}
 				case "comparison":
-					bounds := strings.Split(item.Equation, "<")
-					row := numericComparison(option, bounds[0]+"<"+option+"<"+bounds[2])
-					if (row.Status == "correct") != (i == correct-1) {
-						t.Fatalf("%s: wrong comparison answer for %s: %s", item.ID, option, row.Status)
-					}
+					verifyComparisonChoice(t, item, i, option, correct)
 				case "number-line":
-					want, err := exactArithmetic(item.Equation)
-					point := item.Details.Figure.Points[i]
-					at := big.NewRat(int64(point.At), 4)
-					if err != nil || option != point.Label || (want.value[0].Cmp(at) == 0) != (i == correct-1) {
-						t.Fatalf("%s: wrong answer for point %s", item.ID, option)
-					}
+					verifyNumberLineChoice(t, item, i, option, correct)
 				}
 			}
 		case oge9Kind:
@@ -94,13 +96,27 @@ func TestGeneratedOGECatalog(t *testing.T) {
 			}
 		case oge10Kind:
 			value, _ := new(big.Rat).SetString(answer)
-			if value.Sign() <= 0 || value.Cmp(big.NewRat(1, 1)) >= 0 {
+			if value.Sign() <= 0 || (item.Topic != "theorems" && value.Cmp(big.NewRat(1, 1)) >= 0) {
 				t.Fatalf("%s: invalid probability %s", item.ID, answer)
+			}
+			if !terminating(value) {
+				t.Fatalf("%s: non-terminating answer %s", item.ID, answer)
 			}
 			answer = decimal(value)
 		case oge11Kind:
 			fields := strings.Fields(answer)
 			count := len(fields)
+			if count == 1 {
+				correct, err := strconv.Atoi(answer)
+				if item.Topic == "transforms" {
+					if err != nil || correct < 1 || correct > 4 || len(item.Details.Choices) != 4 ||
+						len(item.Details.Figure.Graphs) != 1 {
+						t.Fatalf("%s: invalid single graph answer %s", item.ID, answer)
+					}
+					break
+				}
+				t.Fatalf("%s: unexpected single-number answer %s", item.ID, answer)
+			}
 			if item.Details.Figure == nil || len(item.Details.Figure.Graphs) != count || len(item.Details.Choices) != count {
 				t.Fatalf("%s: mismatched matching answer %s", item.ID, answer)
 			}
@@ -244,5 +260,158 @@ func TestMatchingReview(t *testing.T) {
 	review = &matchingReview{expected: "2 3 1"}
 	if row := review.check(`1 2 3 4`); row.Status != "unchecked" {
 		t.Fatalf("wrong field count was not explained: %+v", row)
+	}
+}
+
+// choiceRat parses a displayed choice (decimal, fraction or root form) into
+// an exact number for ordering checks.
+func choiceRat(t *testing.T, choice string) big.Rat {
+	t.Helper()
+	value, err := exactArithmetic(choice)
+	if err != nil || !value.value.isScalar() {
+		t.Fatalf("unparsable choice %q: %v", choice, err)
+	}
+	return value.value[0]
+}
+
+// verifySolutionChoice checks "Which number is (not) a solution of x < m?"
+// tasks; the equation field carries the machine-checkable inequality.
+func verifySolutionChoice(t *testing.T, item task, i int, option string, correct int) {
+	t.Helper()
+	runes := []rune(item.Equation)
+	if len(runes) < 3 {
+		t.Fatalf("%s: malformed equation %q", item.ID, item.Equation)
+	}
+	bound := choiceRat(t, string(runes[2:]))
+	v := choiceRat(t, option)
+	satisfied := false
+	switch string(runes[1]) {
+	case "<":
+		satisfied = v.Cmp(&bound) < 0
+	case "≤":
+		satisfied = v.Cmp(&bound) <= 0
+	case ">":
+		satisfied = v.Cmp(&bound) > 0
+	case "≥":
+		satisfied = v.Cmp(&bound) >= 0
+	default:
+		t.Fatalf("%s: unknown sign in %q", item.ID, item.Equation)
+	}
+	if strings.Contains(item.Details.Prompt, "НЕ является") {
+		satisfied = !satisfied
+	}
+	if satisfied != (i == correct-1) {
+		t.Fatalf("%s: option %q matches=%t, correct=%d", item.ID, option, satisfied, correct)
+	}
+}
+
+// verifyStatementChoice checks tasks with numbers a and b on an axis where
+// exactly one statement about them is true for the shown positions.
+func verifyStatementChoice(t *testing.T, item task, i int, option string, correct int) {
+	t.Helper()
+	points := item.Details.Figure.Points
+	if len(points) != 2 || points[0].Label != "a" || points[1].Label != "b" {
+		t.Fatalf("%s: unexpected statement figure %+v", item.ID, points)
+	}
+	va := decimal(big.NewRat(int64(points[0].At), 4))
+	vb := decimal(big.NewRat(int64(points[1].At), 4))
+	statement := strings.ReplaceAll(strings.ReplaceAll(option, "a", "("+va+")"), "b", "("+vb+")")
+	row := numericComparison(statement, statement)
+	if (row.Status == "correct") != (i == correct-1) {
+		t.Fatalf("%s: statement %q is %s, correct=%d", item.ID, option, row.Status, correct)
+	}
+}
+
+func verifyComparisonChoice(t *testing.T, item task, i int, option string, correct int) {
+	t.Helper()
+	switch {
+	case strings.Contains(item.Equation, "\\frac"):
+		bounds := strings.Split(item.Equation, "<")
+		if len(bounds) != 3 {
+			t.Fatalf("%s: malformed bounds %q", item.ID, item.Equation)
+		}
+		row := numericComparison(option, bounds[0]+"<"+option+"<"+bounds[2])
+		if (row.Status == "correct") != (i == correct-1) {
+			t.Fatalf("%s: wrong comparison answer for %s: %s", item.ID, option, row.Status)
+		}
+	case strings.Contains(item.Equation, "<x<"):
+		parts := strings.Split(item.Equation, "<x<")
+		if len(parts) != 2 {
+			t.Fatalf("%s: malformed between equation %q", item.ID, item.Equation)
+		}
+		lo, hi := choiceRat(t, parts[0]), choiceRat(t, parts[1])
+		v := choiceRat(t, option)
+		inside := v.Cmp(&lo) > 0 && v.Cmp(&hi) < 0
+		if inside != (i == correct-1) {
+			t.Fatalf("%s: option %q inside=%t, correct=%d", item.ID, option, inside, correct)
+		}
+	case strings.Contains(option, "<"):
+		row := numericComparison(option, option)
+		if (row.Status == "correct") != (i == correct-1) {
+			t.Fatalf("%s: chain %q is %s, correct=%d", item.ID, option, row.Status, correct)
+		}
+	default:
+		v := choiceRat(t, option)
+		strictlyGreatest, tied := true, false
+		for _, other := range item.Details.Choices {
+			if other == option {
+				continue
+			}
+			o := choiceRat(t, other)
+			if o.Cmp(&v) >= 0 {
+				strictlyGreatest = false
+			}
+			if o.Cmp(&v) == 0 {
+				tied = true
+			}
+		}
+		if (strictlyGreatest && !tied) != (i == correct-1) {
+			t.Fatalf("%s: option %q greatest=%t tied=%t, correct=%d", item.ID, option, strictlyGreatest, tied, correct)
+		}
+	}
+}
+
+func verifyNumberLineChoice(t *testing.T, item task, i int, option string, correct int) {
+	t.Helper()
+	points := item.Details.Figure.Points
+	if item.Equation != "" {
+		want, err := exactArithmetic(item.Equation)
+		if err != nil {
+			t.Fatalf("%s: unparsable value %q: %v", item.ID, item.Equation, err)
+		}
+		at := big.NewRat(int64(points[i].At), 4)
+		if option != points[i].Label || (want.value[0].Cmp(at) == 0) != (i == correct-1) {
+			t.Fatalf("%s: wrong answer for point %s", item.ID, option)
+		}
+		return
+	}
+	if len(points) == 2 {
+		distance := big.NewRat(int64(abs(points[0].At-points[1].At)), 4)
+		v := choiceRat(t, option)
+		if (v.Cmp(distance) == 0) != (i == correct-1) {
+			t.Fatalf("%s: distance option %q, correct=%d", item.ID, option, correct)
+		}
+		return
+	}
+	closest := strings.Contains(item.Details.Prompt, "ближе")
+	rank := func(at int) int {
+		if closest {
+			return abs(at)
+		}
+		return at
+	}
+	best := 0
+	for j := range points {
+		if rank(points[j].At) < rank(points[best].At) {
+			best = j
+		}
+	}
+	for j := range points {
+		if j != best && rank(points[j].At) == rank(points[best].At) {
+			t.Fatalf("%s: non-unique extremal point", item.ID)
+		}
+	}
+	if option != points[i].Label || (i == best) != (i == correct-1) {
+		t.Fatalf("%s: label task option %q at index %d, correct=%d", item.ID, option, i, correct)
 	}
 }

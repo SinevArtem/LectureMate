@@ -7,19 +7,47 @@ import { AIPanel } from '../components/ai-panel/AIPanel'
 import { TaskHeader } from '../components/solve/TaskHeader'
 import { PracticeSessionBar } from '../components/solve/PracticeSessionBar'
 import { TaskStatement } from '../components/solve/TaskStatement'
+import { ResizablePanel } from '../components/layout/ResizablePanel'
 import { usePracticeSession } from '../hooks/usePracticeSession'
 import { useFullscreen } from '../context/FullscreenContext'
 import { difficultyOrder, fetchNextTask, fetchTask, type Difficulty, type Task } from '../data/tasks'
 
-function SolveWorkspace({ task, isFullscreen, onSolved }: { task: Task; isFullscreen: boolean; onSolved: (taskId: string) => void }) {
+interface SessionBarProps {
+  timeLabel: string
+  isRunning: boolean
+  completedCount: number
+  solved: boolean
+  onToggle: () => void
+  onReset: () => void
+  onNext: () => void
+}
+
+function SolveWorkspace({ task, isFullscreen, onSolved, session }: {
+  task: Task
+  isFullscreen: boolean
+  onSolved: (taskId: string) => void
+  session: SessionBarProps
+}) {
   const [editor, setEditor] = useState<Editor | null>(null)
 
-  return (
-    <div className={isFullscreen ? 'flex min-h-0 flex-1' : 'flex min-h-0 flex-1 flex-col gap-3 md:flex-row'}>
-      <div className={isFullscreen ? 'min-h-0 flex-1' : 'min-h-[350px] flex-1'}><Board onMount={setEditor} /></div>
-      <div className={isFullscreen ? 'hidden' : 'h-[340px] shrink-0 md:h-auto'}>
-        <AIPanel editor={editor} task={task} onSolved={onSolved} />
+  if (isFullscreen) {
+    return (
+      <div className="flex min-h-0 flex-1">
+        <div className="min-h-0 flex-1"><Board onMount={setEditor} /></div>
+        <div className="hidden"><AIPanel editor={editor} task={task} onSolved={onSolved} /></div>
       </div>
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row md:gap-2">
+      <ResizablePanel side="left" storageKey="lm-session-panel" defaultWidth={215} minWidth={185} label="Сессия">
+        <PracticeSessionBar variant="vertical" {...session} />
+      </ResizablePanel>
+      <div className="min-h-[350px] flex-1 md:min-h-0"><Board onMount={setEditor} /></div>
+      <ResizablePanel side="right" storageKey="lm-ai-panel" defaultWidth={340} minWidth={270} label="Помощник" mobileClassName="h-[340px]">
+        <AIPanel editor={editor} task={task} onSolved={onSolved} />
+      </ResizablePanel>
     </div>
   )
 }
@@ -118,20 +146,21 @@ export function SolvePage() {
           <TaskHeader task={task} isSwitching={isSwitching}
             onNext={() => switchTask()}
             onEasier={() => switchTask(difficultyOrder[level - 1])}
-            onHarder={() => switchTask(difficultyOrder[level + 1])} />
-          <PracticeSessionBar
-            timeLabel={practiceSession.timeLabel}
-            isRunning={practiceSession.isRunning}
-            completedCount={practiceSession.completedCount}
-            solved={solvedTask === task.id}
-            onToggle={practiceSession.toggleRunning}
-            onReset={practiceSession.reset}
-            onNext={() => switchTask()}
-          />
+            onHarder={() => switchTask(difficultyOrder[level + 1])}
+            onSolved={onSolved} />
           {transitionError && <p role="alert" className="text-rose-300">{transitionError}</p>}
         </>
       )}
-      <SolveWorkspace key={task.id} task={task} isFullscreen={isFullscreen} onSolved={onSolved} />
+      <SolveWorkspace key={task.id} task={task} isFullscreen={isFullscreen} onSolved={onSolved}
+        session={{
+          timeLabel: practiceSession.timeLabel,
+          isRunning: practiceSession.isRunning,
+          completedCount: practiceSession.completedCount,
+          solved: solvedTask === task.id,
+          onToggle: practiceSession.toggleRunning,
+          onReset: practiceSession.reset,
+          onNext: () => switchTask(),
+        }} />
     </div>
   )
 }

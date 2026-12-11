@@ -38,6 +38,7 @@ func apiHandler(c catalog, ocr ocrClient, profiles *accounts) http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}", api.task)
 	mux.HandleFunc("POST /api/discriminant", api.manual)
 	mux.HandleFunc("POST /api/recognize", api.recognize)
+	mux.HandleFunc("POST /api/answer", api.answer)
 	if profiles != nil {
 		mux.HandleFunc("POST /api/auth/register", profiles.authenticate(true))
 		mux.HandleFunc("POST /api/auth/login", profiles.authenticate(false))
@@ -205,6 +206,66 @@ type recognitionResponse struct {
 	Rows       []resultRow `json:"rows"`
 	Error      string      `json:"error,omitempty"`
 	Completion *completion `json:"completion,omitempty"`
+}
+
+type answerResponse struct {
+	Correct    bool        `json:"correct"`
+	Message    string      `json:"message,omitempty"`
+	Hint       string      `json:"hint,omitempty"`
+	Completion *completion `json:"completion,omitempty"`
+}
+
+var singleChoiceAnswer = regexp.MustCompile(`^[1-9][0-9]?$`)
+
+// answer accepts a clicked choice for tasks whose answer is a single option
+// number (choice tasks with figure-based or statement-based options).
+func (a serverAPI) answer(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&payload); err != nil {
+		sendError(w, 400, "Отправьте выбранный вариант в формате JSON.")
+		return
+	}
+	t, ok := a.selectedTask(w, r)
+	if !ok {
+		return
+	}
+	choices := 0
+	if t.Details != nil {
+		choices = len(t.Details.Choices)
+	}
+	answerNumber := 0
+	if singleChoiceAnswer.MatchString(t.Answer) {
+		answerNumber, _ = strconv.Atoi(t.Answer)
+	}
+	if choices == 0 || answerNumber < 1 || answerNumber > choices {
+		sendError(w, 400, "Эту задачу нужно решить на доске.")
+		return
+	}
+	if strings.TrimSpace(payload.Value) != t.Answer {
+		response := answerResponse{Correct: false, Message: "Не совсем. Подумай ещё!"}
+		if t.Details != nil {
+			response.Hint = t.Details.Hint
+		}
+		send(w, 200, response)
+		return
+	}
+	result := answerResponse{Correct: true, Completion: &completion{}}
+	if a.accounts != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		credit, err := a.accounts.recordSolve(ctx, a.accounts.sessionHash(r), t)
+		cancel()
+		if err != nil {
+			log.Printf("LectureMate score: %v", err)
+			result.Completion = nil
+			result.Message = "Ответ верный, но сохранить прогресс не удалось. Повторите проверку."
+			send(w, 200, result)
+			return
+		}
+		result.Completion = &credit
+	}
+	send(w, 200, result)
 }
 
 type boardReview interface {

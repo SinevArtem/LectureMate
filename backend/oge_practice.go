@@ -71,6 +71,9 @@ func seedOGEPractice(ctx context.Context, tx *sql.Tx) error {
 	c.formulas()
 	c.inequalities()
 	c.progressions()
+	c.choiceExtras()
+	c.probabilityExtras()
+	c.transforms()
 	data, err := json.Marshal(c.items)
 	if err != nil {
 		return err
@@ -246,14 +249,25 @@ func (c *practiceCatalog) graphs() {
 	}
 
 	signChoices := []string{"k < 0, b > 0", "k > 0, b > 0", "k < 0, b < 0"}
-	for i := range 12 {
-		k1, b1 := -(1 + i%3), 2+i%2
-		k2, b2 := 2+i%2, 1+i%3
-		k3, b3 := -(2 + i%2), -(1 + i%3)
-		defs := []graphDef{
-			{0, "", func(x float64) float64 { return float64(k1)*x + float64(b1) }},
-			{1, "", func(x float64) float64 { return float64(k2)*x + float64(b2) }},
-			{2, "", func(x float64) float64 { return float64(k3)*x + float64(b3) }},
+	signTriples := [][3][2]int{
+		{{-1, 2}, {2, 1}, {-2, -1}},
+		{{-2, 3}, {1, 2}, {-3, -2}},
+		{{-1, 4}, {3, 1}, {-2, -3}},
+		{{-3, 1}, {2, 3}, {-1, -2}},
+		{{-2, 2}, {3, 2}, {-3, -1}},
+		{{-1, 3}, {1, 4}, {-2, -2}},
+		{{-2, 4}, {2, 2}, {-1, -3}},
+		{{-3, 2}, {1, 1}, {-2, -4}},
+		{{-1, 1}, {3, 3}, {-3, -2}},
+		{{-2, 1}, {2, 4}, {-1, -1}},
+		{{-3, 3}, {3, 2}, {-2, -3}},
+		{{-2, 3}, {1, 3}, {-3, -1}},
+	}
+	for i, triple := range signTriples {
+		defs := make([]graphDef, 3)
+		for j, kb := range triple {
+			k, b := kb[0], kb[1]
+			defs[j] = graphDef{j, "", func(x float64) float64 { return float64(k)*x + float64(b) }}
 		}
 		graphs, _, answer := matchingTask(defs, 0, i%3)
 		c.add(oge11Kind, "graphs", i+24, "", answer, taskDetails{
@@ -293,7 +307,11 @@ func (c *practiceCatalog) choices() {
 	for i := range 60 {
 		n := 2*i - 57
 		den := [3]int{10, 20, 40}[i%3]
-		lo, hi := fmt.Sprintf(`\frac{%d}{%d}`, n-1, den), fmt.Sprintf(`\frac{%d}{%d}`, n+1, den)
+		frac := func(num int) string {
+			r := big.NewRat(int64(num), int64(den))
+			return fmt.Sprintf(`\frac{%d}{%d}`, r.Num().Int64(), r.Denom().Int64())
+		}
+		lo, hi := frac(n-1), frac(n+1)
 		d := func(value int) string { return decimal(big.NewRat(int64(value), int64(den))) }
 		choices, answer := options(i+1, d(n), d(n-2), d(n+2), d(n+4))
 		c.add(oge7Kind, "comparison", i, lo+"<x<"+hi, answer, taskDetails{
@@ -331,18 +349,20 @@ func (c *practiceCatalog) equations() {
 		}
 		c.add(oge9Kind, "linear", i, expression, root.RatString(), taskDetails{Prompt: "Решите уравнение."})
 	}
-	for i := range 108 {
-		left, right := i/9-6, (i/3)%3+5
-		if i%9 == 0 {
-			right = left
+	pairs := make([][2]int, 0, 108)
+	for sum := -24; len(pairs) < 108 && sum <= 24; sum++ {
+		for left := -12; left <= 12 && len(pairs) < 108; left++ {
+			right := sum - left
+			if right < left || right > 12 {
+				continue
+			}
+			pairs = append(pairs, [2]int{left, right})
 		}
-		a := [3]int{1, 2, 3}[i%3]
-		b, constant := -a*(left+right), a*left*right
-		x2 := "x^{2}"
-		if a != 1 {
-			x2 = strconv.Itoa(a) + x2
-		}
-		expression := x2
+	}
+	for i, pair := range pairs {
+		left, right := pair[0], pair[1]
+		b, constant := -(left + right), left*right
+		expression := "x^{2}"
 		if b != 0 {
 			expression += fmt.Sprintf("%+dx", b)
 		}
@@ -616,9 +636,9 @@ func (c *practiceCatalog) inequalities() {
 		})
 	}
 
-	for i := range 12 {
-		a := 1 + (i*3)%6
-		b := a + 2 + i%4
+	systemPairs := [][2]int{{1, 3}, {1, 4}, {1, 5}, {2, 5}, {2, 6}, {2, 7}, {3, 6}, {3, 7}, {3, 8}, {4, 7}, {4, 8}, {4, 9}}
+	for i, pair := range systemPairs {
+		a, b := pair[0], pair[1]
 		leftSign, rightSign := "≥", "≤"
 		switch i % 4 {
 		case 1:
@@ -702,6 +722,579 @@ func (c *practiceCatalog) progressions() {
 		c.add(oge14Kind, "progressions", j+28, "", strconv.Itoa(deposit*121/100), taskDetails{
 			Prompt: fmt.Sprintf("Вклад в размере %d рублей положили в банк под 10%% годовых. Какая сумма окажется на счёте через 2 года? Ответ дайте в рублях.", deposit),
 			Hint: "Сумма вклада образует геометрическую прогрессию с q = 1,1: через 2 года ищется b₃ = b₁ · q².",
+		})
+	}
+}
+
+// choiceExtras appends new-style choice tasks for assignment 7. The answer
+// stays a single option number, but the formulations differ from the
+// original generators so the section no longer reads as one template.
+func (c *practiceCatalog) choiceExtras() {
+	c.solutionChoices()
+	c.statementChoices()
+	c.comparisonExtras()
+	c.numberLineExtras()
+}
+
+// solutionChoices: "Which number is (not) a solution of x < m?" The equation
+// field keeps a machine-checkable form like "x<2,5".
+func (c *practiceCatalog) solutionChoices() {
+	signs := []string{"<", "≤", ">", "≥"}
+	for i := range 30 {
+		m := i/2 - 8
+		sign := signs[i%4]
+		negated := i >= 15
+		offset := i % 4
+		q := func(n int) string { return decimal(big.NewRat(int64(n), 4)) }
+		mText := decimal(big.NewRat(int64(m), 1))
+		var correct string
+		var wrong []string
+		if !negated {
+			switch sign {
+			case "<":
+				correct, wrong = q(4*m-4-offset), []string{q(4 * m), q(4*m + 2), q(4*m + 8)}
+			case "≤":
+				correct, wrong = q(4*m-offset), []string{q(4*m + 3), q(4*m + 4), q(4*m + 10)}
+			case ">":
+				correct, wrong = q(4*m+4+offset), []string{q(4 * m), q(4*m - 2), q(4*m - 8)}
+			default:
+				correct, wrong = q(4*m+offset), []string{q(4*m - 4), q(4*m - 3), q(4*m - 10)}
+			}
+		} else {
+			switch sign {
+			case "<":
+				correct, wrong = q(4*m+4+i%3), []string{q(4*m - 6), q(4*m - 1), q(4*m - 11)}
+			case "≤":
+				correct, wrong = q(4*m+4+i%3), []string{q(4*m - 2), q(4*m - 5), q(4*m - 9)}
+			case ">":
+				correct, wrong = q(4*m-4-i%3), []string{q(4*m + 1), q(4*m + 6), q(4*m + 11)}
+			default:
+				correct, wrong = q(4*m-4-i%3), []string{q(4*m + 2), q(4*m + 5), q(4*m + 9)}
+			}
+		}
+		choices, answer := options(i, correct, wrong[0], wrong[1], wrong[2])
+		negation := ""
+		if negated {
+			negation = "НЕ "
+		}
+		c.add(oge7Kind, "inequalities", i, "x"+sign+mText, answer, taskDetails{
+			Prompt:  fmt.Sprintf("Какое из чисел %sявляется решением неравенства x %s %s?", negation, sign, mText),
+			Choices: choices,
+		})
+	}
+}
+
+// statementChoices: numbers a and b are marked on an axis; exactly one of
+// the four statements about them is true for the shown positions.
+func (c *practiceCatalog) statementChoices() {
+	templates := []string{"a+b>0", "a+b<0", `a\cdot b>0`, `a\cdot b<0`, "a>0", "b<0", "a-b<0", "b-a>0"}
+	pos := []int{-7, -6, -5, -3, -2, -1, 1, 2, 3, 5, 6, 7}
+	pairs := make([][2]int, 0, 30)
+	for dist := 1; len(pairs) < 30 && dist < len(pos); dist++ {
+		for j := 0; len(pairs) < 30 && j+dist < len(pos); j++ {
+			pairs = append(pairs, [2]int{pos[j], pos[j+dist]})
+		}
+	}
+	for i, pair := range pairs {
+		a, b := pair[0], pair[1]
+		va := decimal(big.NewRat(int64(a), 4))
+		vb := decimal(big.NewRat(int64(b), 4))
+		trueOptions, falseOptions := make([]string, 0, len(templates)), make([]string, 0, len(templates))
+		for _, template := range templates {
+			statement := strings.ReplaceAll(strings.ReplaceAll(template, "a", "("+va+")"), "b", "("+vb+")")
+			if numericComparison(statement, statement).Status == "correct" {
+				trueOptions = append(trueOptions, template)
+			} else {
+				falseOptions = append(falseOptions, template)
+			}
+		}
+		correct := trueOptions[i%len(trueOptions)]
+		distractors := make([]string, 0, 3)
+		for j := range 3 {
+			distractors = append(distractors, falseOptions[(i+j*2)%len(falseOptions)])
+		}
+		choices, answer := options(i, correct, distractors[0], distractors[1], distractors[2])
+		c.add(oge7Kind, "inequalities", i+30, "", answer, taskDetails{
+			Prompt: "На координатной прямой отмечены числа a и b. Какое утверждение о них верно?",
+			Choices: choices,
+			Figure: &taskFigure{Kind: "axis", Ticks: []int{-8, -4, 0, 4, 8}, Points: []axisPoint{{"a", a}, {"b", b}}},
+		})
+	}
+}
+
+func fracFormula(r *big.Rat) string {
+	return fmt.Sprintf(`\frac{%d}{%d}`, r.Num().Int64(), r.Denom().Int64())
+}
+
+// comparisonExtras: new templates for the comparison topic — largest of
+// mixed representations, between two bounds, ascending chains.
+func (c *practiceCatalog) comparisonExtras() {
+	small := []*big.Rat{big.NewRat(3, 2), big.NewRat(5, 4), big.NewRat(7, 5), big.NewRat(9, 5), big.NewRat(11, 10),
+		big.NewRat(13, 10), big.NewRat(7, 4), big.NewRat(17, 10), big.NewRat(19, 10), big.NewRat(21, 20),
+		big.NewRat(23, 20), big.NewRat(9, 10), big.NewRat(4, 5), big.NewRat(29, 20)}
+	bigPool := []*big.Rat{big.NewRat(47, 20), big.NewRat(5, 2), big.NewRat(11, 4), big.NewRat(13, 5),
+		big.NewRat(21, 8), big.NewRat(27, 10), big.NewRat(14, 5), big.NewRat(23, 8), big.NewRat(57, 20), big.NewRat(29, 10)}
+	format := func(r *big.Rat, asFrac bool) string {
+		if asFrac {
+			return fracFormula(r)
+		}
+		return decimal(r)
+	}
+	for i := range 10 {
+		correct := bigPool[i]
+		choices, answer := options(i, format(correct, i%2 == 0),
+			format(small[i%len(small)], i%2 == 1),
+			format(small[(i+3)%len(small)], i%2 == 0),
+			format(small[(i+7)%len(small)], i%2 == 1))
+		c.add(oge7Kind, "comparison", i, "", answer, taskDetails{
+			Prompt:  "Какое из чисел наибольшее?",
+			Choices: choices,
+		})
+	}
+	for i := range 10 {
+		lo := big.NewRat(int64(2*i-9), 2)
+		gap := big.NewRat(int64(2+i%3), 2)
+		hi := new(big.Rat).Add(lo, gap)
+		inside := new(big.Rat).Add(lo, new(big.Rat).Mul(gap, big.NewRat(int64(1+i%3), 4)))
+		out1 := new(big.Rat).Sub(lo, big.NewRat(int64(1+i%3), 4))
+		out2 := new(big.Rat).Add(hi, big.NewRat(int64(1+(i*2)%3), 4))
+		out3 := new(big.Rat).Sub(lo, big.NewRat(int64(5+(i*3)%4), 4))
+		choices, answer := options(i, decimal(inside), decimal(out1), decimal(out2), decimal(out3))
+		c.add(oge7Kind, "comparison", i+10, decimal(lo)+"<x<"+decimal(hi), answer, taskDetails{
+			Prompt:  fmt.Sprintf("Какое из чисел расположено между числами %s и %s?", decimal(lo), decimal(hi)),
+			Choices: choices,
+		})
+	}
+	lows := []*big.Rat{big.NewRat(3, 10), big.NewRat(7, 20), big.NewRat(2, 5), big.NewRat(9, 20), big.NewRat(1, 2)}
+	mids := []*big.Rat{big.NewRat(3, 5), big.NewRat(5, 8), big.NewRat(13, 20), big.NewRat(7, 10), big.NewRat(3, 4)}
+	highs := []*big.Rat{big.NewRat(4, 5), big.NewRat(17, 20), big.NewRat(9, 10), big.NewRat(19, 20), big.NewRat(1, 1)}
+	perms := [][3]int{{0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
+	for i := range 10 {
+		values := []*big.Rat{lows[i%len(lows)], mids[(i+1)%len(mids)], highs[(i+2)%len(highs)]}
+		chain := func(order [3]int) string {
+			return fmt.Sprintf("%s < %s < %s", format(values[order[0]], (i+order[0])%2 == 0),
+				format(values[order[1]], (i+order[1])%2 == 0), format(values[order[2]], (i+order[2])%2 == 0))
+		}
+		distractors := make([]string, 0, 3)
+		for j := range 3 {
+			distractors = append(distractors, chain(perms[(i+j)%len(perms)]))
+		}
+		choices, answer := options(i, chain([3]int{0, 1, 2}), distractors[0], distractors[1], distractors[2])
+		c.add(oge7Kind, "comparison", i+20, "", answer, taskDetails{
+			Prompt:  "Какая из записей даёт числа в порядке возрастания?",
+			Choices: choices,
+		})
+	}
+}
+
+// numberLineExtras: closest to zero, distance between points and the
+// leftmost point on the axis.
+func (c *practiceCatalog) numberLineExtras() {
+	ticks := []int{-8, -4, 0, 4, 8}
+	labels := []string{"A", "B", "C", "D"}
+	absPool := []int{1, 2, 3, 5, 6, 7}
+	for i := range 10 {
+		ats := make([]int, 4)
+		for j := range ats {
+			value := absPool[(i+j)%len(absPool)]
+			if (i/2+j)%2 == 0 {
+				value = -value
+			}
+			ats[j] = value
+		}
+		sortInts(ats)
+		points := make([]axisPoint, 4)
+		for j := range ats {
+			points[j] = axisPoint{labels[j], ats[j]}
+		}
+		correct := 0
+		for j := range ats {
+			if abs(ats[j]) < abs(ats[correct]) {
+				correct = j
+			}
+		}
+		c.add(oge7Kind, "number-line", i, "", strconv.Itoa(correct+1), taskDetails{
+			Prompt:  "На координатной прямой отмечены точки. Какая из точек ближе всего к началу координат?",
+			Choices: append([]string{}, labels...),
+			Figure:  &taskFigure{Kind: "axis", Ticks: ticks, Points: points},
+		})
+	}
+	for i := range 10 {
+		ats := make([]int, 4)
+		used := make(map[int]bool, 4)
+		for j := range ats {
+			value := -8 + (i*3+j*5)%17
+			for used[value] || value == 0 {
+				value++
+			}
+			used[value] = true
+			ats[j] = value
+		}
+		sortInts(ats)
+		points := make([]axisPoint, 4)
+		for j := range ats {
+			points[j] = axisPoint{labels[j], ats[j]}
+		}
+		c.add(oge7Kind, "number-line", i+10, "", "1", taskDetails{
+			Prompt:  "На координатной прямой отмечены точки. Какая из точек имеет наименьшую координату?",
+			Choices: append([]string{}, labels...),
+			Figure:  &taskFigure{Kind: "axis", Ticks: ticks, Points: points},
+		})
+	}
+	starts := []int{-8, -6, -4, -2, -7, -5, -2, 1, -3, 2}
+	for i, a := range starts {
+		span := 3 + i%4
+		b := a + span
+		choices, answer := options(i,
+			decimal(big.NewRat(int64(span), 4)),
+			decimal(big.NewRat(int64(span-1), 4)),
+			decimal(big.NewRat(int64(span+1), 4)),
+			decimal(big.NewRat(int64(span+2), 4)))
+		c.add(oge7Kind, "number-line", i+20, "", answer, taskDetails{
+			Prompt:  "На координатной прямой отмечены точки A и B. Расстояние между точками A и B равно…",
+			Choices: choices,
+			Figure:  &taskFigure{Kind: "axis", Ticks: ticks, Points: []axisPoint{{"A", a}, {"B", b}}},
+		})
+	}
+}
+
+func sortInts(values []int) {
+	for i := 1; i < len(values); i++ {
+		for j := i; j > 0 && values[j-1] > values[j]; j-- {
+			values[j-1], values[j] = values[j], values[j-1]
+		}
+	}
+}
+
+// probabilityExtras appends new-style tasks for assignment 10.
+func (c *practiceCatalog) probabilityExtras() {
+	c.vennExtras()
+	c.fractionTrees()
+	c.classicExtras()
+	c.theoremExtras()
+}
+
+func (c *practiceCatalog) vennExtras() {
+	for i := range 10 {
+		a, both, b := 10+i*2, 6+i%10, 14+i*3
+		other := 100 - a - both - b
+		c.probability("diagrams", i,
+			"Области диаграммы показывают число равновозможных исходов. Найдите вероятность того, что не произойдёт ни одно из событий A и B.",
+			other, 100, &taskFigure{Kind: "venn", Values: []string{strconv.Itoa(a), strconv.Itoa(both), strconv.Itoa(b), strconv.Itoa(other)}})
+	}
+	for i := range 10 {
+		a, both, b := 8+i*2, 12+i%8, 16+i*3
+		other := 100 - a - both - b
+		c.probability("diagrams", i+10,
+			"Области диаграммы показывают число равновозможных исходов. Найдите вероятность того, что произойдёт событие B, но не произойдёт событие A.",
+			b, 100, &taskFigure{Kind: "venn", Values: []string{strconv.Itoa(a), strconv.Itoa(both), strconv.Itoa(b), strconv.Itoa(other)}})
+	}
+}
+
+// fractionTrees: two draws without replacement; the tree branches carry
+// plain a/b probability labels.
+func (c *practiceCatalog) fractionTrees() {
+	urns := []struct {
+		n, red int
+		event  string
+	}{
+		{5, 2, "rr"}, {5, 2, "bb"}, {5, 2, "diff"},
+		{5, 3, "rr"}, {5, 3, "bb"}, {5, 3, "diff"},
+		{5, 4, "rr"}, {5, 4, "diff"},
+		{4, 3, "rr"}, {4, 3, "diff"},
+	}
+	for i, urn := range urns {
+		blue := urn.n - urn.red
+		numerator := 0
+		switch urn.event {
+		case "rr":
+			numerator = urn.red * (urn.red - 1)
+		case "bb":
+			numerator = blue * (blue - 1)
+		default:
+			numerator = 2 * urn.red * blue
+		}
+		denominator := urn.n * (urn.n - 1)
+		answer := big.NewRat(int64(numerator), int64(denominator)).RatString()
+		label := func(a, b int) string { return fmt.Sprintf("%d/%d", a, b) }
+		figure := &taskFigure{Kind: "tree", Values: []string{
+			label(urn.red, urn.n), label(blue, urn.n),
+			label(urn.red-1, urn.n-1), label(blue, urn.n-1),
+			label(urn.red, urn.n-1), label(blue-1, urn.n-1),
+		}}
+		var question string
+		switch urn.event {
+		case "rr":
+			question = "Найдите вероятность того, что оба раза вынут красный шар."
+		case "bb":
+			question = "Найдите вероятность того, что оба раза вынут синий шар."
+		default:
+			question = "Найдите вероятность того, что шары окажутся разных цветов."
+		}
+		prompt := fmt.Sprintf("В урне %d красных и %d синих шара. Наугад достают по очереди два шара, не возвращая их в урну. "+
+			"Событием A считается «вынут красный шар», событием B — «вынут синий шар». Дерево показывает вероятности переходов. %s",
+			urn.red, blue, question)
+		c.add(oge10Kind, "diagrams", i+20, "", answer, taskDetails{Prompt: prompt, Figure: figure})
+	}
+}
+
+func (c *practiceCatalog) classicExtras() {
+	totals := []int{25, 40, 50, 100}
+	prompts := []string{
+		"В корзине %d мячей, из них %d красных. Наугад берут один мяч. Найдите вероятность того, что он не красный.",
+		"В лотерее %d билетов, из них %d выигрышных. Найдите вероятность того, что случайно купленный билет не выиграет.",
+		"На полке %d сувениров, из них %d расписных. Найдите вероятность того, что случайно взятый сувенир окажется расписным.",
+		"В классе %d учеников, из них %d сдали экзамен на «отлично». Найдите вероятность того, что случайно выбранный ученик не сдал на «отлично».",
+	}
+	for i := range 12 {
+		total := totals[i%len(totals)]
+		marked := [3]int{4, 7, 10}[i/4] + i%4
+		promptIdx := (i + i/4) % len(prompts)
+		favorable := marked
+		if promptIdx != 2 {
+			favorable = total - marked
+		}
+		c.probability("probability", i, fmt.Sprintf(prompts[promptIdx], total, marked), favorable, total, nil)
+	}
+	spinners := []struct {
+		prompt string
+		num    int
+	}{
+		{"Рулетка разделена на 8 равных секторов, пронумерованных от 1 до 8. Стрелка случайно останавливается на одном из секторов. Найдите вероятность того, что стрелка укажет на сектор с чётным номером.", 4},
+		{"Рулетка разделена на 8 равных секторов, пронумерованных от 1 до 8. Стрелка случайно останавливается на одном из секторов. Найдите вероятность того, что стрелка укажет на сектор с номером, большим четырёх.", 4},
+		{"Рулетка разделена на 8 равных секторов, пронумерованных от 1 до 8. Стрелка случайно останавливается на одном из секторов. Найдите вероятность того, что стрелка укажет не на первый сектор.", 7},
+		{"Рулетка разделена на 8 равных секторов, пронумерованных от 1 до 8. Стрелка случайно останавливается на одном из секторов. Найдите вероятность того, что стрелка укажет на сектор с номером, кратным трём.", 2},
+		{"Рулетка разделена на 8 равных секторов, пронумерованных от 1 до 8. Стрелка случайно останавливается на одном из секторов. Найдите вероятность того, что стрелка укажет на сектор с простым номером.", 4},
+		{"Рулетка разделена на 8 равных секторов, пронумерованных от 1 до 8. Стрелка случайно останавливается на одном из секторов. Найдите вероятность того, что стрелка укажет на сектор с номером, не большим двух.", 2},
+	}
+	for i, spinner := range spinners {
+		c.probability("probability", i+12, spinner.prompt, spinner.num, 8, nil)
+	}
+	coins := []struct {
+		prompt string
+		num    int
+	}{
+		{"Монету бросают дважды. Найдите вероятность того, что оба раза выпадет орёл.", 1},
+		{"Монету бросают дважды. Найдите вероятность того, что орёл выпадет хотя бы один раз.", 3},
+		{"Монету бросают дважды. Найдите вероятность того, что орёл выпадет ровно один раз.", 2},
+		{"Монету бросают дважды. Найдите вероятность того, что решка не выпадет ни разу.", 1},
+		{"Монету бросают дважды. Найдите вероятность того, что результаты бросков различны.", 2},
+		{"Монету бросают дважды. Найдите вероятность того, что решка выпадет ровно два раза.", 1},
+	}
+	for i, coin := range coins {
+		c.probability("probability", i+18, coin.prompt, coin.num, 4, nil)
+	}
+	groups := []struct{ boys, girls int }{
+		{12, 8}, {9, 11}, {15, 5}, {7, 13}, {10, 10}, {14, 6}, {11, 9}, {8, 12}, {16, 4}, {5, 15}, {13, 7}, {6, 14},
+	}
+	for i, group := range groups {
+		total := group.boys + group.girls
+		if i%2 == 0 {
+			c.probability("probability", i+24,
+				fmt.Sprintf("В группе %d мальчиков и %d девочек. Наугад выбирают одного ученика. Найдите вероятность того, что это девочка.", group.boys, group.girls),
+				group.girls, total, nil)
+		} else {
+			c.probability("probability", i+24,
+				fmt.Sprintf("В группе %d мальчиков и %d девочек. Наугад выбирают одного ученика. Найдите вероятность того, что это не мальчик.", group.boys, group.girls),
+				group.girls, total, nil)
+		}
+	}
+}
+
+func (c *practiceCatalog) theoremExtras() {
+	for i := range 6 {
+		p := 5 + i*3
+		pText := decimal(big.NewRat(int64(p), 100))
+		c.probability("theorems", i,
+			fmt.Sprintf("Вероятность события A равна %s. Найдите вероятность противоположного события.", pText),
+			100-p, 100, nil)
+	}
+	pairs := [][2]int{{10, 20}, {15, 25}, {20, 30}, {5, 35}, {25, 15}, {30, 10}}
+	for i, pair := range pairs {
+		pText := decimal(big.NewRat(int64(pair[0]), 100))
+		qText := decimal(big.NewRat(int64(pair[1]), 100))
+		c.probability("theorems", i+6,
+			fmt.Sprintf("Вероятности двух независимых событий равны %s и %s. Найдите вероятность того, что произойдёт хотя бы одно из этих событий.", pText, qText),
+			10000-(100-pair[0])*(100-pair[1]), 10000, nil)
+	}
+	for i := range 6 {
+		values := make([]int, 5)
+		sum := 0
+		for j := range values {
+			values[j] = 2 + (i*5+j*3)%11
+			sum += values[j]
+		}
+		c.probability("theorems", i+12, "Найдите среднее арифметическое ряда чисел: "+intList(values)+".", sum, 5, nil)
+	}
+	for i := range 3 {
+		values := make([]int, 7)
+		for j := range values {
+			values[j] = 2 + (i*7+j*5)%11
+		}
+		sorted := append([]int{}, values...)
+		sortInts(sorted)
+		c.probability("theorems", i+18, "Найдите медиану ряда чисел: "+intList(values)+".", sorted[3], 1, nil)
+	}
+	for i := range 3 {
+		values := make([]int, 6)
+		for j := range values {
+			values[j] = 2 + (i*9+j*4)%11
+		}
+		sorted := append([]int{}, values...)
+		sortInts(sorted)
+		c.probability("theorems", i+21, "Найдите размах ряда чисел: "+intList(values)+".", sorted[5]-sorted[0], 1, nil)
+	}
+}
+
+func intList(values []int) string {
+	parts := make([]string, len(values))
+	for i, value := range values {
+		parts[i] = strconv.Itoa(value)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// terminating reports whether r has a finite decimal form (the reduced
+// denominator has only factors 2 and 5), so that students can answer with
+// a plain decimal number.
+func terminating(r *big.Rat) bool {
+	den := new(big.Int).Abs(new(big.Int).Set(r.Denom()))
+	for _, factor := range []int64{2, 5} {
+		for den.Sign() > 0 && new(big.Int).Mod(den, big.NewInt(factor)).Sign() == 0 {
+			den.Quo(den, big.NewInt(factor))
+		}
+	}
+	return den.Cmp(big.NewInt(1)) == 0
+}
+
+func quadShiftFormula(shift int) string {
+	if shift < 0 {
+		return fmt.Sprintf("y = x^{2} - %d", -shift)
+	}
+	return fmt.Sprintf("y = x^{2} + %d", shift)
+}
+
+func quadHorizFormula(shift int) string {
+	if shift < 0 {
+		return fmt.Sprintf("y = (x + %d)^{2}", -shift)
+	}
+	return fmt.Sprintf("y = (x - %d)^{2}", shift)
+}
+
+func quadReflectFormula(shift int) string {
+	base := "y = -x^{2}"
+	if shift > 0 {
+		return base + fmt.Sprintf(" + %d", shift)
+	}
+	if shift < 0 {
+		return base + fmt.Sprintf(" - %d", -shift)
+	}
+	return base
+}
+
+func stretchFormula(a float64) string {
+	switch a {
+	case 2:
+		return "y = 2x^{2}"
+	case -2:
+		return "y = -2x^{2}"
+	case 3:
+		return "y = 3x^{2}"
+	case -3:
+		return "y = -3x^{2}"
+	case 0.5:
+		return `y = \frac{1}{2}x^{2}`
+	case -0.5:
+		return `y = -\frac{1}{2}x^{2}`
+	case 1.5:
+		return `y = \frac{3}{2}x^{2}`
+	default:
+		return `y = -\frac{3}{2}x^{2}`
+	}
+}
+
+func absShiftFormula(shift int) string {
+	if shift < 0 {
+		return fmt.Sprintf("y = |x| - %d", -shift)
+	}
+	return fmt.Sprintf("y = |x| + %d", shift)
+}
+
+func absHorizFormula(shift int) string {
+	if shift < 0 {
+		return fmt.Sprintf("y = |x + %d|", -shift)
+	}
+	return fmt.Sprintf("y = |x - %d|", shift)
+}
+
+// transforms adds the "Растяжения и сдвиги" topic for assignment 11:
+// matching transformed graphs to formulas and picking the formula of a
+// single shown graph.
+func (c *practiceCatalog) transforms() {
+	promptMatch := "Установите соответствие между графиками функций и формулами. Запишите номера формул в порядке графиков, например: 1 2 3."
+	for i := range 15 {
+		shift := []int{-3, -2, -1, 2, 3}[i%5]
+		horiz := []int{-3, -1, 1, 2, 3}[(i/3)%5]
+		var third graphDef
+		switch (i / 5) % 3 {
+		case 0:
+			reflect := []int{-2, -1, 1, 2}[i%4]
+			third = graphDef{2, quadReflectFormula(reflect), func(x float64) float64 { return -x*x + float64(reflect) }}
+		case 1:
+			a := []float64{2, -2, 3, 0.5, 1.5}[i%5]
+			third = graphDef{2, stretchFormula(a), func(x float64) float64 { return a * x * x }}
+		default:
+			if i%2 == 0 {
+				absShift := []int{-2, -1, 1, 2}[(i/2)%4]
+				third = graphDef{2, absShiftFormula(absShift), func(x float64) float64 { return math.Abs(x) + float64(absShift) }}
+			} else {
+				absHoriz := []int{-2, -1, 1, 2}[((i-1)/2)%4]
+				third = graphDef{2, absHorizFormula(absHoriz), func(x float64) float64 { return math.Abs(x - float64(absHoriz)) }}
+			}
+		}
+		defs := []graphDef{
+			{0, quadShiftFormula(shift), func(x float64) float64 { return x*x + float64(shift) }},
+			{1, quadHorizFormula(horiz), func(x float64) float64 { return (x - float64(horiz)) * (x - float64(horiz)) }},
+			third,
+		}
+		graphs, choices, answer := matchingTask(defs, i%3, (i+1)%3)
+		c.add(oge11Kind, "transforms", i, "", answer, taskDetails{
+			Prompt:  promptMatch,
+			Choices: choices,
+			Figure:  &taskFigure{Kind: "graphs", Graphs: graphs},
+		})
+	}
+	families := []func(int) graphDef{
+		func(i int) graphDef {
+			shift := []int{-3, -2, -1, 1, 2, 3}[i%6]
+			return graphDef{0, quadShiftFormula(shift), func(x float64) float64 { return x*x + float64(shift) }}
+		},
+		func(i int) graphDef {
+			horiz := []int{-3, -2, -1, 1, 2, 3}[(i+2)%6]
+			return graphDef{1, quadHorizFormula(horiz), func(x float64) float64 { return (x - float64(horiz)) * (x - float64(horiz)) }}
+		},
+		func(i int) graphDef {
+			a := []float64{2, -2, 3, 0.5, 1.5, -0.5}[i%6]
+			return graphDef{2, stretchFormula(a), func(x float64) float64 { return a * x * x }}
+		},
+		func(i int) graphDef {
+			if i%2 == 0 {
+				shift := []int{-2, -1, 1, 2}[(i/2)%4]
+				return graphDef{3, absShiftFormula(shift), func(x float64) float64 { return math.Abs(x) + float64(shift) }}
+			}
+			horiz := []int{-2, -1, 1, 2}[((i-1)/2)%4]
+			return graphDef{3, absHorizFormula(horiz), func(x float64) float64 { return math.Abs(x - float64(horiz)) }}
+		},
+	}
+	for i := range 12 {
+		family := i % 4
+		correct := families[family](i)
+		choices, answer := options(i, correct.formula,
+			families[family](i+1).formula, families[(family+1)%4](i+2).formula, families[(family+2)%4](i+3).formula)
+		c.add(oge11Kind, "transforms", i+15, "", answer, taskDetails{
+			Prompt:  "Какой формулой задан график функции, изображённый на рисунке?",
+			Choices: choices,
+			Figure:  &taskFigure{Kind: "graphs", Graphs: []graphPlot{{Label: "1", Points: graphPoints(correct.fn)}}},
 		})
 	}
 }

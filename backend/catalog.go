@@ -59,7 +59,7 @@ var topicsByKind = map[string][]string{
 	oge8Kind:      {"powers-roots"},
 	oge9Kind:      {"linear", "quadratic"},
 	oge10Kind:     {"diagrams", "probability", "theorems"},
-	oge11Kind:     {"graphs"},
+	oge11Kind:     {"graphs", "transforms"},
 	oge12Kind:     {"formulas"},
 	oge13Kind:     {"systems"},
 	oge14Kind:     {"progressions"},

@@ -32,6 +32,9 @@ func (c testCatalog) get(_ context.Context, id string) (task, error) {
 		return task{ID: id, Equation: "x² − 5x + 6 = 0", Difficulty: "easy", A: 1, B: -5, C: 6, Discriminant: 1}, nil
 	case "q_1_6_9":
 		return task{ID: id, Equation: "x² + 6x + 9 = 0", Difficulty: "easy", A: 1, B: 6, C: 9, Discriminant: 0}, nil
+	case "oge7_test":
+		return task{ID: id, Kind: oge7Kind, Difficulty: "easy", Answer: "2",
+			Details: &taskDetails{Prompt: "Выберите верный вариант.", Choices: []string{"3", "5", "7", "9"}}}, nil
 	default:
 		return task{}, sql.ErrNoRows
 	}
@@ -116,15 +119,34 @@ func TestAPI(t *testing.T) {
 			t.Fatalf("%s: %d %s", id, w.Code, w.Body)
 		}
 	}
+	for body, want := range map[string]string{
+		`{"value": "2"}`: `"correct":true`,
+		`{"value": "1"}`: `"correct":false`,
+	} {
+		req := httptest.NewRequest("POST", "/api/answer?task=oge7_test", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("answer %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	req := httptest.NewRequest("POST", "/api/answer?task=q_1_-5_6", strings.NewReader(`{"value": "2"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+	if w.Code != 400 {
+		t.Fatalf("board-only task answer: %d %s", w.Code, w.Body)
+	}
 	board := boardFixture()
 	ink(board, image.Rect(20, 20, 250, 90))
 	var pngData bytes.Buffer
 	if err := png.Encode(&pngData, board); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("POST", "/api/recognize?task=q_1_-5_6", &pngData)
+	req = httptest.NewRequest("POST", "/api/recognize?task=q_1_-5_6", &pngData)
 	req.Header.Set("Content-Type", "image/png")
-	w := httptest.NewRecorder()
+	w = httptest.NewRecorder()
 	app.ServeHTTP(w, req)
 	var result recognitionResponse
 	err := json.Unmarshal(w.Body.Bytes(), &result)

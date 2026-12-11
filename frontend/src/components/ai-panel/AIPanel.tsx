@@ -37,7 +37,7 @@ export function AIPanel({ editor, task, onSolved }: { editor: Editor | null; tas
   }, [results])
 
   return (
-    <aside className="flex h-full w-full flex-col gap-3 rounded-2xl border border-border bg-surface p-3 md:w-[340px]">
+    <aside className="flex h-full w-full flex-col gap-3 rounded-2xl border border-border bg-surface p-3">
       <div className="flex items-center gap-2 px-1">
         <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent/15">
           <ScanLine className="h-4 w-4 text-accent" />

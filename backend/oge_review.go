@@ -37,6 +37,10 @@ func reviewForTask(t task) (boardReview, error) {
 		}
 		return &probabilityReview{arithmeticReview: arithmeticReview{expected: answer}}, nil
 	case oge11Kind:
+		if t.Topic == "transforms" && t.Details != nil && t.Details.Figure != nil &&
+			len(t.Details.Figure.Graphs) == 1 && len(t.Details.Choices) > 0 {
+			return &choiceReview{task: t}, nil
+		}
 		return &matchingReview{expected: t.Answer}, nil
 	case oge12Kind, oge14Kind:
 		answer, ok := new(big.Rat).SetString(t.Answer)
