@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Настройки сервера — LectureMate</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b1220;
+        --surface: #111a2e;
+        --surface-2: #1a2740;
+        --border: #22304d;
+        --text: #e6edf7;
+        --muted: #8a98b3;
+        --accent: #f59e0b;
+        --accent-2: #fbbf24;
+        --success: #10b981;
+        --error: #ef4444;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 28px 28px 24px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+      .header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+      .logo {
+        width: 40px; height: 40px; border-radius: 10px;
+        background: var(--surface-2); display: grid; place-items: center; flex-shrink: 0;
+      }
+      h1 { font-size: 19px; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+      .subtitle { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0 0 20px; }
+      .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+      .preset {
+        background: var(--surface); border: 1px solid var(--border); color: var(--text);
+        border-radius: 10px; padding: 10px 12px; text-align: left; cursor: pointer;
+        font: inherit; font-size: 12px; transition: border-color 0.15s, background 0.15s;
+      }
+      .preset:hover { border-color: #2e4265; background: var(--surface-2); }
+      .preset strong { display: block; font-size: 13px; margin-bottom: 2px; }
+      .preset span { color: var(--muted); }
+      label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+      input {
+        width: 100%; background: var(--surface); border: 1px solid var(--border);
+        border-radius: 10px; padding: 11px 12px; color: var(--text); font: inherit; font-size: 14px;
+        outline: none; transition: border-color 0.15s; user-select: text;
+      }
+      input:focus { border-color: var(--accent); }
+      .hint { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 8px 0 16px; }
+      .status {
+        display: none; border-radius: 10px; padding: 11px 12px; font-size: 13px; line-height: 1.45;
+        margin-bottom: 18px; border: 1px solid var(--border); background: var(--surface);
+      }
+      .status.visible { display: block; }
+      .status.ok { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.08); color: #6ee7b7; }
+      .status.error { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.08); color: #fca5a5; }
+      .status.pending { color: var(--muted); }
+      .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+      button.action {
+        border: 1px solid var(--border); background: var(--surface); color: var(--text);
+        border-radius: 10px; padding: 10px 16px; font: inherit; font-size: 13px; font-weight: 600;
+        cursor: pointer; transition: background 0.15s, opacity 0.15s;
+      }
+      button.action:hover:not(:disabled) { background: var(--surface-2); }
+      button.action.primary { background: var(--accent); border-color: var(--accent); color: #0b1220; }
+      button.action.primary:hover:not(:disabled) { background: var(--accent-2); }
+      button:disabled { opacity: 0.55; cursor: not-allowed; }
+      .footer { margin-top: 18px; color: var(--muted); font-size: 11px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="logo" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 48 46" fill="none">
+          <path fill="#f59e0b" d="M25.946 44.938c-.664.845-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.287c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.497 0-3.578-1.842-3.578H1.237c-.92 0-1.456-1.04-.92-1.788L10.013.474c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.579 1.842 3.579h11.377c.943 0 1.473 1.088.89 1.83L25.947 44.94z"/>
+        </svg>
+      </div>
+      <h1>Подключение к серверу</h1>
+    </div>
+    <p class="subtitle">
+      Приложение использует общий каталог задач, аккаунты, друзей и ИИ-проверку с веб-версией LectureMate.
+    </p>
+
+    <div class="presets">
+      <button class="preset" data-url="http://localhost:8080" type="button">
+        <strong>Локальный Docker</strong>
+        <span>http://localhost:8080</span>
+      </button>
+      <button class="preset" data-url="http://127.0.0.1:8787" type="button">
+        <strong>Локальный Go API</strong>
+        <span>http://127.0.0.1:8787</span>
+      </button>
+    </div>
+
+    <label for="server-url">Адрес сервера LectureMate</label>
+    <input id="server-url" type="url" spellcheck="false" placeholder="https://lecturemate.ваша-сеть.ts.net" />
+    <p class="hint">
+      Для работы через интернет укажите публичный адрес сервера (например, Tailscale Funnel) без завершающего слэша.
+    </p>
+
+    <div id="status" class="status" role="status"></div>
+
+    <div class="actions">
+      <button id="cancel-btn" class="action" type="button">Отмена</button>
+      <button id="check-btn" class="action" type="button">Проверить</button>
+      <button id="save-btn" class="action primary" type="button">Сохранить и перезагрузить</button>
+    </div>
+    <div class="footer">LectureMate Desktop <span id="version"></span></div>
+    <script src="./settings-ui.js" defer></script>
+  </body>
+</html>

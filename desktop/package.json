@@ -1,0 +1,63 @@
+{
+  "name": "lecturemate-desktop",
+  "productName": "LectureMate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Десктопное приложение LectureMate для Windows",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build:main": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "build:renderer": "node scripts/build-renderer.mjs",
+    "build": "npm run build:main && npm run build:renderer",
+    "dev": "npm run build && electron .",
+    "start": "electron .",
+    "test": "npm run build:main && node --test test/*.test.mjs",
+    "icon": "electron scripts/make-icon.cjs",
+    "dist:win": "npm run build && electron-builder --win nsis portable",
+    "dist:linux": "npm run build && electron-builder --linux AppImage"
+  },
+  "build": {
+    "appId": "ru.lecturemate.desktop",
+    "productName": "LectureMate",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "toolsets": {
+      "wine": "1.0.1"
+    },
+    "files": [
+      "dist/**/*",
+      "renderer-dist/**/*",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LectureMate",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "~6.0.3"
+  }
+}

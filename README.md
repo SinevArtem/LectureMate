@@ -94,3 +94,15 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+## Десктопное приложение для Windows
+
+В папке [desktop/](desktop/README.md) находится десктопная версия на Electron. Она использует тот же фронтенд из `frontend/` без изменений его кода и подключается к запущенному серверу LectureMate (локальному Docker на `http://localhost:8080` или удалённому адресу Tailscale Funnel). Аккаунты, баллы и каталог общие с веб-версией.
+
+```sh
+cd desktop
+npm ci
+npm run dist:win
+```
+
+В `desktop/release/` создаются установщик `LectureMate-Setup-<версия>.exe` и портативная версия `LectureMate-Portable-<версия>.exe`.
