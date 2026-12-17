@@ -1,16 +1,23 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkServerHealth, startAppServer } from './server.js'
 import type { AppServer } from './server.js'
-import { DEFAULT_SERVER_URL, loadSettings, normalizeServerUrl, saveSettings } from './settings.js'
+import { isLocalServerUrl, LocalServerManager, resolveProjectDir } from './local-server.js'
+import { DEFAULT_SERVER_URL, loadSettings, normalizeProjectPath, normalizeServerUrl, saveSettings } from './settings.js'
 import type { DesktopSettings } from './settings.js'
+
+app.setName('LectureMate')
+if (process.platform === 'win32') {
+  app.setAppUserModelId('ru.lecturemate.desktop')
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rendererDir = path.join(__dirname, '..', 'renderer-dist')
-const iconPath = path.join(__dirname, '..', 'assets', 'icon.png')
+const icoPath = path.join(__dirname, '..', 'build', 'icon.ico')
+const pngPath = path.join(__dirname, '..', 'assets', 'icon.png')
 const preloadPath = path.join(__dirname, 'preload.cjs')
 const settingsPagePath = path.join(__dirname, 'settings.html')
 const settingsFilePath = path.join(app.getPath('userData'), 'settings.json')
@@ -22,8 +29,31 @@ let settingsWindow: BrowserWindow | null = null
 let startupPromptShown = false
 
 function windowIcon() {
-  return fs.existsSync(iconPath) ? iconPath : undefined
+  const preferred = process.platform === 'win32' && fs.existsSync(icoPath) ? icoPath : pngPath
+  return fs.existsSync(preferred) ? nativeImage.createFromPath(preferred) : undefined
 }
+
+function broadcastLocalEvent(event: { stream: string; text: string }) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('local-server:event', event)
+  }
+}
+
+const localServerManager = new LocalServerManager({
+  getServerUrl: () => settings.serverUrl,
+  getProjectDir: () =>
+    resolveProjectDir([
+      settings.projectPath,
+      process.env.LECTUREMATE_HOME,
+      path.resolve(__dirname, '..', '..'),
+      path.resolve(process.cwd()),
+    ]),
+  setProjectDir: (dir) => {
+    settings = { ...settings, projectPath: dir }
+    saveSettings(settingsFilePath, settings)
+  },
+  onEvent: broadcastLocalEvent,
+})
 
 function showDialog(options: MessageBoxOptions) {
   return mainWindow && !mainWindow.isDestroyed()
@@ -43,14 +73,11 @@ function openSettingsWindow() {
     return
   }
   settingsWindow = new BrowserWindow({
-    width: 580,
-    height: 620,
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    parent: mainWindow ?? undefined,
-    modal: Boolean(mainWindow),
+    width: 620,
+    height: 760,
+    minWidth: 520,
+    minHeight: 560,
+    resizable: true,
     title: 'Настройки сервера — LectureMate',
     backgroundColor: '#0b1220',
     icon: windowIcon(),
@@ -66,6 +93,69 @@ function openSettingsWindow() {
     settingsWindow = null
   })
   void settingsWindow.loadFile(settingsPagePath)
+}
+
+async function startLocalServerInteractive() {
+  if (!isLocalServerUrl(settings.serverUrl)) {
+    const { response } = await showDialog({
+      type: 'question',
+      title: 'Локальный сервер',
+      message: 'Сейчас указан удалённый адрес сервера',
+      detail: `Адрес: ${settings.serverUrl}\n\nПереключить приложение на локальный сервер http://localhost:8080 и запустить Docker-стек?`,
+      buttons: ['Переключить и запустить', 'Отмена'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response !== 0) return
+    settings = { ...settings, serverUrl: DEFAULT_SERVER_URL }
+    saveSettings(settingsFilePath, settings)
+  }
+
+  openSettingsWindow()
+  try {
+    await localServerManager.start()
+    reloadMainWindow()
+    await dialog.showMessageBox(settingsWindow ?? mainWindow!, {
+      type: 'info',
+      title: 'Сервер запущен',
+      message: 'Локальный сервер LectureMate готов к работе',
+      detail: `Адрес: ${settings.serverUrl}`,
+      buttons: ['OK'],
+    })
+  } catch (error) {
+    await showDialog({
+      type: 'error',
+      title: 'Ошибка запуска сервера',
+      message: 'Не удалось запустить локальный сервер',
+      detail: error instanceof Error ? error.message : String(error),
+      buttons: ['OK'],
+    })
+  }
+}
+
+async function stopLocalServerInteractive() {
+  const { response } = await showDialog({
+    type: 'warning',
+    title: 'Остановка сервера',
+    message: 'Остановить локальный сервер LectureMate?',
+    detail: 'Контейнеры будут остановлены. Аккаунты, баллы и модель сохранятся в Docker-томах. Веб-версия на этом компьютере перестанет открываться до следующего запуска.',
+    buttons: ['Остановить', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  if (response !== 0) return
+  openSettingsWindow()
+  try {
+    await localServerManager.stop()
+  } catch (error) {
+    await showDialog({
+      type: 'error',
+      title: 'Ошибка остановки',
+      message: 'Не удалось остановить локальный сервер',
+      detail: error instanceof Error ? error.message : String(error),
+      buttons: ['OK'],
+    })
+  }
 }
 
 async function verifyConnection(interactive = true) {
@@ -84,17 +174,23 @@ async function verifyConnection(interactive = true) {
       if (response === 0) reloadMainWindow()
     })
   } else {
+    const localAvailable = isLocalServerUrl(settings.serverUrl)
+    const buttons = localAvailable
+      ? ['Запустить локальный сервер', 'Настроить сервер', 'Повторить', 'Закрыть']
+      : ['Настроить сервер', 'Повторить', 'Закрыть']
     const { response } = await showDialog({
       type: 'warning',
       title: 'Сервер недоступен',
       message: 'Не удалось подключиться к серверу LectureMate',
       detail: `Адрес: ${settings.serverUrl}\n\n${result.error}`,
-      buttons: ['Настроить сервер', 'Повторить', 'Закрыть'],
+      buttons,
       defaultId: 0,
-      cancelId: 2,
+      cancelId: buttons.length - 1,
     })
-    if (response === 0) openSettingsWindow()
-    if (response === 1) await verifyConnection(true)
+    const action = buttons[response]
+    if (action === 'Запустить локальный сервер') await startLocalServerInteractive()
+    if (action === 'Настроить сервер') openSettingsWindow()
+    if (action === 'Повторить') await verifyConnection(true)
   }
   return result
 }
@@ -104,18 +200,28 @@ async function checkOnStartup() {
   startupPromptShown = true
   const result = await checkServerHealth(settings.serverUrl, 4000)
   if (result.ok || !mainWindow || mainWindow.isDestroyed()) return
+
+  const localAvailable = isLocalServerUrl(settings.serverUrl)
+  const buttons = localAvailable
+    ? ['Запустить локальный сервер', 'Настроить сервер', 'Продолжить']
+    : ['Настроить сервер', 'Повторить проверку', 'Продолжить']
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'warning',
     title: 'Нет подключения к серверу',
     message: 'LectureMate не может подключиться к серверу',
-    detail: `Адрес: ${settings.serverUrl}\n\n${result.error}\n\nЗапустите локальный сервер командой docker compose up -d или укажите адрес удалённого сервера (например, Tailscale Funnel).`,
-    buttons: ['Настроить сервер', 'Повторить проверку', 'Продолжить'],
+    detail: localAvailable
+      ? `Адрес: ${settings.serverUrl}\n\n${result.error}\n\nПриложение может само запустить Docker Desktop и контейнеры LectureMate, либо вы можете подключиться к удалённому серверу (Tailscale Funnel).`
+      : `Адрес: ${settings.serverUrl}\n\n${result.error}\n\nУкажите адрес удалённого сервера (например, Tailscale Funnel) или повторите проверку.`,
+    buttons,
     defaultId: 0,
     cancelId: 2,
   })
-  if (response === 0) {
+  const action = buttons[response]
+  if (action === 'Запустить локальный сервер') {
+    await startLocalServerInteractive()
+  } else if (action === 'Настроить сервер') {
     openSettingsWindow()
-  } else if (response === 1) {
+  } else if (action === 'Повторить проверку') {
     startupPromptShown = false
     reloadMainWindow()
     await checkOnStartup()
@@ -173,6 +279,15 @@ function buildMenu() {
       label: 'Сервер',
       submenu: [
         {
+          label: 'Запустить локальный сервер…',
+          click: () => void startLocalServerInteractive(),
+        },
+        {
+          label: 'Остановить локальный сервер…',
+          click: () => void stopLocalServerInteractive(),
+        },
+        { type: 'separator' },
+        {
           label: 'Настройки подключения…',
           accelerator: 'CmdOrCtrl+,',
           click: openSettingsWindow,
@@ -190,6 +305,45 @@ function buildMenu() {
     },
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function registerNavigationGuards() {
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (localServer && url.startsWith(localServer.url)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 1100,
+            height: 760,
+            minWidth: 900,
+            minHeight: 640,
+            title: 'LectureMate',
+            backgroundColor: '#0b1220',
+            icon: windowIcon(),
+            autoHideMenuBar: true,
+            webPreferences: {
+              preload: preloadPath,
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+            },
+          },
+        }
+      }
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+
+    contents.on('will-navigate', (event, url) => {
+      const isAppRoute = Boolean(localServer && url.startsWith(localServer.url))
+      const isOwnFile = contents === settingsWindow?.webContents && url.startsWith('file://')
+      if (!isAppRoute && !isOwnFile) {
+        event.preventDefault()
+        if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+      }
+    })
+  })
 }
 
 function createMainWindow() {
@@ -214,17 +368,6 @@ function createMainWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!localServer || !url.startsWith(localServer.url)) {
-      event.preventDefault()
-      void shell.openExternal(url)
-    }
-  })
   mainWindow.webContents.once('did-finish-load', () => {
     void checkOnStartup()
   })
@@ -236,6 +379,7 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => ({
     serverUrl: settings.serverUrl,
     defaultServerUrl: DEFAULT_SERVER_URL,
+    projectPath: localServerManagerProjectDir(),
     version: app.getVersion(),
   }))
 
@@ -243,7 +387,7 @@ function registerIpc() {
     if (typeof rawUrl !== 'string') return { ok: false, error: 'Некорректный адрес сервера.' }
     try {
       const serverUrl = normalizeServerUrl(rawUrl)
-      settings = { serverUrl }
+      settings = { ...settings, serverUrl }
       saveSettings(settingsFilePath, settings)
       startupPromptShown = true
       reloadMainWindow()
@@ -266,6 +410,59 @@ function registerIpc() {
   ipcMain.handle('settings:close', (event) => {
     BrowserWindow.fromWebContents(event.sender)?.close()
   })
+
+  ipcMain.handle('project:choose', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const result = await dialog.showOpenDialog(win ?? mainWindow!, {
+      title: 'Выберите папку проекта LectureMate',
+      properties: ['openDirectory'],
+    })
+    const chosen = result.canceled ? undefined : result.filePaths[0]
+    if (!chosen) return null
+    try {
+      const projectPath = normalizeProjectPath(chosen)
+      settings = { ...settings, projectPath }
+      saveSettings(settingsFilePath, settings)
+      return projectPath
+    } catch (error) {
+      await showDialog({
+        type: 'error',
+        title: 'Папка проекта',
+        message: 'Папка не подходит',
+        detail: error instanceof Error ? error.message : String(error),
+        buttons: ['OK'],
+      })
+      return null
+    }
+  })
+
+  ipcMain.handle('local-server:status', () => localServerManager.status())
+  ipcMain.handle('local-server:start', async () => {
+    try {
+      await localServerManager.start()
+      reloadMainWindow()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  ipcMain.handle('local-server:stop', async () => {
+    try {
+      await localServerManager.stop()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+}
+
+function localServerManagerProjectDir() {
+  return resolveProjectDir([
+    settings.projectPath,
+    process.env.LECTUREMATE_HOME,
+    path.resolve(__dirname, '..', '..'),
+    path.resolve(process.cwd()),
+  ])
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -279,6 +476,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   void app.whenReady().then(async () => {
+    registerNavigationGuards()
     registerIpc()
     localServer = await startAppServer({
       staticDir: rendererDir,

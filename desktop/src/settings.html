@@ -72,6 +72,24 @@
       button.action.primary:hover:not(:disabled) { background: var(--accent-2); }
       button:disabled { opacity: 0.55; cursor: not-allowed; }
       .footer { margin-top: 18px; color: var(--muted); font-size: 11px; text-align: center; }
+      .local-card {
+        margin-top: 20px; padding: 14px; border: 1px solid var(--border);
+        border-radius: 12px; background: var(--surface);
+      }
+      .local-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+      .local-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+      .badge { font-size: 11px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 2px 8px; }
+      .badge.ok { color: #6ee7b7; background: rgba(16, 185, 129, 0.12); }
+      .badge.warn { color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
+      .local-card .hint { margin: 0 0 10px; }
+      .local-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+      .local-actions .action { padding: 8px 12px; font-size: 12px; }
+      .local-log {
+        display: none; margin: 10px 0 0; max-height: 110px; overflow: auto;
+        padding: 8px 10px; border-radius: 8px; background: var(--bg); color: var(--muted);
+        font: 11px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; user-select: text;
+      }
+      .local-log.visible { display: block; }
     </style>
   </head>
   <body>
@@ -111,7 +129,22 @@
       <button id="check-btn" class="action" type="button">Проверить</button>
       <button id="save-btn" class="action primary" type="button">Сохранить и перезагрузить</button>
     </div>
+
+    <section class="local-card" aria-labelledby="local-title">
+      <div class="local-head">
+        <h2 id="local-title">Локальный сервер (Docker)</h2>
+        <span id="local-badge" class="badge">Проверяем…</span>
+      </div>
+      <p class="hint" id="local-info">Запуск стека LectureMate на этом компьютере без командной строки.</p>
+      <div class="local-actions">
+        <button id="local-start-btn" class="action primary" type="button" disabled>Запустить сервер</button>
+        <button id="local-stop-btn" class="action" type="button" disabled>Остановить</button>
+        <button id="project-btn" class="action" type="button">Папка проекта…</button>
+      </div>
+      <pre id="local-log" class="local-log" aria-label="Журнал запуска"></pre>
+    </section>
+
     <div class="footer">LectureMate Desktop <span id="version"></span></div>
-    <script src="./settings-ui.js" defer></script>
+    <script type="module" src="./settings-ui.js"></script>
   </body>
 </html>

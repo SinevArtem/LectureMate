@@ -1,10 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { isValidProjectDir } from './local-server.js'
 
 export const DEFAULT_SERVER_URL = (process.env.LECTUREMATE_SERVER_URL ?? '').trim() || 'http://localhost:8080'
 
 export type DesktopSettings = {
   serverUrl: string
+  projectPath?: string
 }
 
 export function normalizeServerUrl(raw: string): string {
@@ -28,11 +30,24 @@ export function normalizeServerUrl(raw: string): string {
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
 }
 
+export function normalizeProjectPath(raw: string): string {
+  const value = raw.trim()
+  if (!value) throw new Error('Укажите папку проекта.')
+  const resolved = path.resolve(value)
+  if (!isValidProjectDir(resolved)) {
+    throw new Error('В указанной папке не найден compose.yaml. Выберите корень проекта LectureMate.')
+  }
+  return resolved
+}
+
 export function loadSettings(filePath: string): DesktopSettings {
   try {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<DesktopSettings>
     if (typeof raw.serverUrl === 'string') {
-      return { serverUrl: normalizeServerUrl(raw.serverUrl) }
+      const projectPath = typeof raw.projectPath === 'string' && raw.projectPath.trim()
+        ? path.resolve(raw.projectPath)
+        : undefined
+      return { serverUrl: normalizeServerUrl(raw.serverUrl), ...(projectPath ? { projectPath } : {}) }
     }
   } catch {
     // Отсутствующий или повреждённый файл настроек заменяется значениями по умолчанию.

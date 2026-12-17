@@ -40,6 +40,19 @@ const MIME_TYPES: Record<string, string> = {
   '.mp3': 'audio/mpeg',
 }
 
+const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "connect-src 'self' data:",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ')
+
 export type HealthResult =
   | { ok: true; status: number; backend?: string; catalog?: string }
   | { ok: false; status?: number; error: string }
@@ -206,6 +219,7 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, static
     'Content-Length': fs.statSync(filePath).size,
     'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
     'X-Content-Type-Options': 'nosniff',
+    ...(ext === '.html' ? { 'Content-Security-Policy': APP_CSP } : {}),
   })
   if (req.method === 'HEAD') {
     res.end()
